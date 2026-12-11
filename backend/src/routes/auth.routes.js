@@ -1,10 +1,10 @@
-import { Router } from "express";
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import { pool } from "../config/db.js";
-import { requireAuth, requireRole } from "../middlewares/auth.js";
+const express = require("express");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const { pool } = require("../config/db");
+const { requireAuth, requireRole } = require("../middlewares/auth");
 
-const router = Router();
+const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 
 router.post("/register", async (req, res, next) => {
@@ -119,4 +119,4 @@ router.get(
   },
 );
 
-export default router;
+module.exports = router;

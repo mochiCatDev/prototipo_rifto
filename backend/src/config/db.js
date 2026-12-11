@@ -1,9 +1,9 @@
-import mysql from "mysql2/promise";
-import dotenv from "dotenv";
+const mysql = require("mysql2/promise");
+const dotenv = require("dotenv");
 
 dotenv.config();
 
-export const pool = mysql.createPool({
+const pool = mysql.createPool({
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER,
@@ -14,7 +14,7 @@ export const pool = mysql.createPool({
   queueLimit: 0,
 });
 
-export async function testDbConnection() {
+async function testDbConnection() {
   const conn = await pool.getConnection();
   try {
     await conn.ping();
@@ -23,3 +23,8 @@ export async function testDbConnection() {
     conn.release();
   }
 }
+
+module.exports = {
+  pool,
+  testDbConnection,
+};

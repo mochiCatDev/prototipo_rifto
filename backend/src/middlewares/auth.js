@@ -1,8 +1,8 @@
-import jwt from "jsonwebtoken";
+const jwt = require("jsonwebtoken");
 
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret";
 
-export function requireAuth(req, res, next) {
+function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
 
@@ -18,7 +18,7 @@ export function requireAuth(req, res, next) {
   }
 }
 
-export function requireRole(...allowedRoles) {
+function requireRole(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user || !allowedRoles.includes(req.user.role))
       return res.status(403).json({ error: "Acceso denegado para tu rol" });
@@ -26,3 +26,8 @@ export function requireRole(...allowedRoles) {
     return next();
   };
 }
+
+module.exports = {
+  requireAuth,
+  requireRole,
+};

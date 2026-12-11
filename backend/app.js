@@ -1,8 +1,8 @@
-import express from "express";
-import cors from "cors";
-import dotenv from "dotenv";
-import { testDbConnection } from "./config/db.js";
-import authRoutes from "./routes/auth.routes.js";
+const express = require("express");
+const cors = require("cors");
+const dotenv = require("dotenv");
+const { testDbConnection } = require("./src/config/db.js");
+const authRoutes = require("./src/routes/auth.routes.js");
 
 dotenv.config();
 
