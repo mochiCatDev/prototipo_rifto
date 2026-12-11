@@ -4,6 +4,7 @@ const dotenv = require("dotenv");
 const { testDbConnection } = require("./src/config/db.js");
 const authRoutes = require("./src/routes/auth.routes.js");
 const rafflesRoutes = require("./src/routes/raffles.routes");
+const ordersRoutes = require("./src/routes/orders.routes");
 
 dotenv.config();
 
@@ -15,6 +16,7 @@ app.use(express.json());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/raffles", rafflesRoutes);
+app.use("/api/orders", ordersRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error(err);
