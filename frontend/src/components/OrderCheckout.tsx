@@ -1,0 +1,512 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faCartShopping,
+  faCircleCheck,
+  faCircleXmark,
+  faCopy,
+  faCheck,
+  faArrowUpRightFromSquare,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
+import { ApiError, riftoApi } from "../services/api";
+import type { OrderReceipt, PaymentStatus, Raffle } from "../types/rifto";
+
+interface OrderCheckoutProps {
+  raffle: Raffle;
+  selectedCodes: string[];
+  onRemoveCode: (code: string) => void;
+  onOrderCompleted: () => Promise<void> | void;
+}
+
+export function OrderCheckout({
+  raffle,
+  selectedCodes,
+  onRemoveCode,
+  onOrderCompleted,
+}: OrderCheckoutProps) {
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("approved");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const unitPrice = Number(raffle.ticket_price || 0);
+  const totalAmount = selectedCodes.length * unitPrice;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setReceipt(null);
+
+    if (!selectedCodes.length) {
+      setErrorMessage("Selecciona al menos un boleto antes de continuar.");
+      return;
+    }
+
+    if (!buyerName.trim() || !buyerEmail.trim()) {
+      setErrorMessage(
+        "Completa tu nombre y correo electrónico para emitir el comprobante.",
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const created = await riftoApi.createOrder({
+        raffle_id: raffle.id,
+        buyer_name: buyerName.trim(),
+        buyer_email: buyerEmail.trim(),
+        buyer_phone: buyerPhone.trim() || undefined,
+        ticket_codes: selectedCodes,
+        payment_status: paymentStatus,
+      });
+
+      setReceipt(created);
+      await onOrderCompleted();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("No fue posible procesar la orden en este momento.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyReceipt = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      setCopiedCode(false);
+    }
+  };
+
+  return (
+    <section
+      id="resumen-compra"
+      className="section-block"
+      aria-label="Resumen de compra"
+    >
+      <div className="card rifto-checkout">
+        <div className="rifto-checkout__header">
+          <span className="rifto-checkout__icon">
+            <FontAwesomeIcon icon={faCartShopping} />
+          </span>
+          <div>
+            <h2 className="rifto-checkout__title">
+              Resumen y confirmación de orden
+            </h2>
+            <p className="rifto-checkout__subtitle">
+              Verifica tus boletos seleccionados y registra los datos del
+              participante.
+            </p>
+          </div>
+        </div>
+
+        <div className="rifto-checkout__grid">
+          <form onSubmit={handleSubmit} className="rifto-checkout__form">
+            <div className="form-grid">
+              <div className="form-field">
+                <label htmlFor="buyer_name" className="form-label">
+                  Nombre completo
+                </label>
+                <input
+                  id="buyer_name"
+                  type="text"
+                  className="form-input"
+                  placeholder="Ej. Valeria Mendoza"
+                  value={buyerName}
+                  onChange={(e) => setBuyerName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="buyer_email" className="form-label">
+                  Correo electrónico
+                </label>
+                <input
+                  id="buyer_email"
+                  type="email"
+                  className="form-input"
+                  placeholder="correo@ejemplo.com"
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="buyer_phone" className="form-label">
+                  Teléfono / WhatsApp
+                </label>
+                <input
+                  id="buyer_phone"
+                  type="tel"
+                  className="form-input"
+                  placeholder="0999999999"
+                  value={buyerPhone}
+                  onChange={(e) => setBuyerPhone(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="payment_status" className="form-label">
+                  Estado de pago
+                </label>
+                <select
+                  id="payment_status"
+                  className="form-select"
+                  value={paymentStatus}
+                  onChange={(e) =>
+                    setPaymentStatus(e.target.value as PaymentStatus)
+                  }
+                >
+                  <option value="approved">Pago aprobado</option>
+                  <option value="rejected">Pago rechazado</option>
+                </select>
+              </div>
+            </div>
+
+            {errorMessage && (
+              <div
+                className="alert alert--error rifto-checkout__alert"
+                role="alert"
+              >
+                <FontAwesomeIcon icon={faCircleXmark} />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <div className="rifto-checkout__submit">
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={isSubmitting || selectedCodes.length === 0}
+              >
+                {isSubmitting ? "Procesando orden..." : "Confirmar orden"}
+              </button>
+            </div>
+          </form>
+
+          <aside className="rifto-summary-box">
+            <h3 className="rifto-summary-box__title">Detalle de boletos</h3>
+
+            {selectedCodes.length === 0 ? (
+              <p className="rifto-summary-box__empty">
+                Aún no has seleccionado boletos en la grilla.
+              </p>
+            ) : (
+              <div className="rifto-selected-chips">
+                {selectedCodes.map((code) => (
+                  <span key={code} className="rifto-selected-chip">
+                    <span>{code}</span>
+                    <button
+                      type="button"
+                      aria-label={`Quitar boleto ${code}`}
+                      onClick={() => onRemoveCode(code)}
+                      className="rifto-selected-chip__remove"
+                    >
+                      <FontAwesomeIcon icon={faXmark} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="rifto-summary-lines">
+              <div className="rifto-summary-line">
+                <span>Cantidad de boletos</span>
+                <strong>{selectedCodes.length}</strong>
+              </div>
+              <div className="rifto-summary-line">
+                <span>Precio unitario</span>
+                <strong>${unitPrice.toFixed(2)}</strong>
+              </div>
+              <div className="rifto-summary-line rifto-summary-line--total">
+                <span>Total a pagar</span>
+                <strong>${totalAmount.toFixed(2)}</strong>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        {receipt && (
+          <div
+            className={`rifto-receipt-banner ${
+              receipt.payment_status === "approved"
+                ? "rifto-receipt-banner--approved"
+                : "rifto-receipt-banner--rejected"
+            }`}
+          >
+            <div className="rifto-receipt-banner__top">
+              <div className="rifto-receipt-banner__status">
+                <FontAwesomeIcon
+                  icon={
+                    receipt.payment_status === "approved"
+                      ? faCircleCheck
+                      : faCircleXmark
+                  }
+                />
+                <span>
+                  {receipt.payment_status === "approved"
+                    ? "Orden confirmada y boletos asignados"
+                    : "Orden registrada con pago rechazado"}
+                </span>
+              </div>
+
+              {receipt.receipt_code && (
+                <div className="rifto-receipt-code-box">
+                  <span className="rifto-receipt-code-box__label">
+                    Código de comprobante:
+                  </span>
+                  <code className="rifto-receipt-code-box__value">
+                    {receipt.receipt_code}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn--secondary rifto-copy-btn"
+                    onClick={() => handleCopyReceipt(receipt.receipt_code)}
+                  >
+                    <FontAwesomeIcon icon={copiedCode ? faCheck : faCopy} />
+                    <span>{copiedCode ? "Copiado" : "Copiar"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="rifto-receipt-banner__footer">
+              <span>
+                Total:{" "}
+                <strong>${Number(receipt.total_amount || 0).toFixed(2)}</strong>
+              </span>
+              {receipt.receipt_code && (
+                <Link
+                  to={`/comprobante/${encodeURIComponent(receipt.receipt_code)}`}
+                  className="btn btn--dark rifto-receipt-link"
+                >
+                  <span>Ver comprobante completo</span>
+                  <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <style>{`
+        .rifto-checkout__header {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          margin-bottom: 22px;
+        }
+
+        .rifto-checkout__icon {
+          width: 44px;
+          height: 44px;
+          border-radius: var(--radius-sm);
+          background-color: var(--accent-primary-soft);
+          color: var(--accent-primary-hover);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.15rem;
+          flex-shrink: 0;
+        }
+
+        .rifto-checkout__title {
+          margin: 0;
+          font-size: 1.35rem;
+          font-weight: 800;
+        }
+
+        .rifto-checkout__subtitle {
+          margin: 2px 0 0;
+          font-size: 0.9rem;
+          color: var(--text-secondary);
+        }
+
+        .rifto-checkout__grid {
+          display: grid;
+          grid-template-columns: 1.35fr 1fr;
+          gap: 24px;
+          align-items: start;
+        }
+
+        .rifto-checkout__alert {
+          margin-top: 16px;
+        }
+
+        .rifto-checkout__submit {
+          margin-top: 20px;
+        }
+
+        .rifto-summary-box {
+          background-color: var(--bg-subtle);
+          border: 1px solid var(--border-light);
+          border-radius: var(--radius-md);
+          padding: 18px;
+        }
+
+        .rifto-summary-box__title {
+          margin: 0 0 12px;
+          font-size: 1rem;
+          font-weight: 700;
+        }
+
+        .rifto-summary-box__empty {
+          margin: 0 0 14px;
+          font-size: 0.9rem;
+          color: var(--text-secondary);
+        }
+
+        .rifto-selected-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-bottom: 16px;
+        }
+
+        .rifto-selected-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 5px 10px;
+          border-radius: var(--radius-xs);
+          background-color: var(--ticket-selected-bg);
+          color: var(--text-inverse);
+          font-family: var(--font-mono);
+          font-size: 0.84rem;
+          font-weight: 700;
+        }
+
+        .rifto-selected-chip__remove {
+          background: transparent;
+          border: none;
+          color: inherit;
+          padding: 0;
+          display: inline-flex;
+          align-items: center;
+          font-size: 0.82rem;
+        }
+
+        .rifto-summary-lines {
+          border-top: 1px solid var(--border-light);
+          padding-top: 12px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          font-size: 0.92rem;
+        }
+
+        .rifto-summary-line {
+          display: flex;
+          justify-content: space-between;
+          color: var(--text-secondary);
+        }
+
+        .rifto-summary-line strong {
+          color: var(--text-primary);
+        }
+
+        .rifto-summary-line--total {
+          border-top: 1px solid var(--border-light);
+          padding-top: 10px;
+          margin-top: 4px;
+          font-size: 1.05rem;
+          color: var(--text-primary);
+        }
+
+        .rifto-receipt-banner {
+          margin-top: 24px;
+          padding: 18px;
+          border-radius: var(--radius-md);
+          border: 1px solid transparent;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+
+        .rifto-receipt-banner--approved {
+          background-color: var(--accent-primary-soft);
+          border-color: #a7f3d0;
+        }
+
+        .rifto-receipt-banner--rejected {
+          background-color: var(--danger-bg);
+          border-color: var(--danger-border);
+        }
+
+        .rifto-receipt-banner__top {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+
+        .rifto-receipt-banner__status {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-weight: 700;
+          font-size: 1rem;
+        }
+
+        .rifto-receipt-code-box {
+          display: inline-flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          background-color: var(--bg-surface);
+          padding: 6px 10px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--border-light);
+        }
+
+        .rifto-receipt-code-box__label {
+          font-size: 0.84rem;
+          color: var(--text-secondary);
+        }
+
+        .rifto-receipt-code-box__value {
+          font-family: var(--font-mono);
+          font-weight: 700;
+          font-size: 0.9rem;
+          color: var(--text-primary);
+        }
+
+        .rifto-copy-btn,
+        .rifto-receipt-link {
+          height: 34px;
+          padding: 0 12px;
+          font-size: 0.84rem;
+        }
+
+        .rifto-receipt-banner__footer {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          font-size: 0.92rem;
+        }
+
+        @media (max-width: 820px) {
+          .rifto-checkout__grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+    </section>
+  );
+}
