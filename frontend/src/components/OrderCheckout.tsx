@@ -9,7 +9,7 @@ import {
   faCheck,
   faArrowUpRightFromSquare,
   faXmark,
-  faSpinner,
+  faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, riftoApi } from "../services/api";
 import type { OrderReceipt, Raffle } from "../types/rifto";
@@ -22,10 +22,12 @@ interface OrderCheckoutProps {
 }
 
 const PROCESSING_STEPS = [
-  "Cargando solicitud de compra...",
-  "Verificando disponibilidad de boletos...",
-  "Registrando orden y generando comprobante...",
+  "Validando disponibilidad de boletos...",
+  "Registrando orden en el sistema...",
+  "Generando comprobante de compra...",
 ];
+
+type OrderResult = "idle" | "approved" | "rejected" | "error";
 
 export function OrderCheckout({
   raffle,
@@ -37,16 +39,18 @@ export function OrderCheckout({
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [stepIndex, setStepIndex] = useState(0);
+  const [orderResult, setOrderResult] = useState<OrderResult>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  const [stepIndex, setStepIndex] = useState(0);
 
   const unitPrice = Number(raffle.ticket_price || 0);
   const totalAmount = selectedCodes.length * unitPrice;
 
   useEffect(() => {
-    if (!isSubmitting) {
+    if (!isSubmitting || orderResult !== "idle") {
       setStepIndex(0);
       return;
     }
@@ -56,12 +60,13 @@ export function OrderCheckout({
     }, 900);
 
     return () => window.clearInterval(timer);
-  }, [isSubmitting]);
+  }, [isSubmitting, orderResult]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setReceipt(null);
+    setOrderResult("idle");
 
     if (!selectedCodes.length) {
       setErrorMessage("Selecciona al menos un boleto antes de continuar.");
@@ -86,11 +91,23 @@ export function OrderCheckout({
       });
 
       setReceipt(created);
+      setOrderResult(
+        created.payment_status === "approved" ? "approved" : "rejected",
+      );
       await onOrderCompleted();
     } catch (err) {
       if (err instanceof ApiError) {
-        setErrorMessage(err.message);
+        if (err.status === 409) {
+          setOrderResult("rejected");
+          setErrorMessage(
+            "Uno o más boletos ya fueron asignados a otro comprador en este instante. Por favor selecciona otros boletos disponibles.",
+          );
+        } else {
+          setOrderResult("error");
+          setErrorMessage(err.message);
+        }
       } else {
+        setOrderResult("error");
         setErrorMessage(
           "No se pudo completar la compra. Revisa la selección e inténtalo nuevamente.",
         );
@@ -110,7 +127,8 @@ export function OrderCheckout({
     }
   };
 
-  const isApproved = receipt?.payment_status === "approved";
+  const showLoading = isSubmitting && orderResult === "idle";
+  const showResult = Boolean(receipt || orderResult === "rejected");
 
   return (
     <section
@@ -186,44 +204,65 @@ export function OrderCheckout({
                 </div>
               </div>
 
-              {isSubmitting && (
+              {showLoading && (
                 <div
-                  className="rifto-loading-box"
+                  className="rifto-loading-box rifto-loading-box--active"
                   role="status"
                   aria-live="polite"
                 >
-                  <span className="rifto-spinner">
-                    <FontAwesomeIcon icon={faSpinner} spin />
-                  </span>
+                  <div className="rifto-loader-circle">
+                    <div className="rifto-loader-ring"></div>
+                    <div className="rifto-loader-ring rifto-loader-ring--delayed"></div>
+                  </div>
                   <div className="rifto-loading-box__text">
-                    <strong>Procesando solicitud</strong>
+                    <strong>Procesando tu compra</strong>
                     <span>{PROCESSING_STEPS[stepIndex]}</span>
                   </div>
                 </div>
               )}
 
-              {errorMessage && !isSubmitting && (
+              {!showLoading && errorMessage && (
                 <div
-                  className="alert alert--error rifto-checkout__alert"
+                  className={`alert alert--error rifto-checkout__alert ${
+                    orderResult === "rejected"
+                      ? "rifto-checkout__alert--rejected"
+                      : ""
+                  }`}
                   role="alert"
                 >
-                  <FontAwesomeIcon icon={faCircleXmark} />
+                  <FontAwesomeIcon
+                    icon={
+                      orderResult === "rejected"
+                        ? faTriangleExclamation
+                        : faCircleXmark
+                    }
+                  />
                   <div>
-                    <strong>No se pudo completar la compra:</strong>{" "}
+                    <strong>
+                      {orderResult === "rejected"
+                        ? "Compra rechazada por el sistema"
+                        : "No se pudo completar la compra:"}
+                    </strong>{" "}
                     {errorMessage}
                   </div>
                 </div>
               )}
 
-              <div className="rifto-checkout__submit">
-                <button
-                  type="submit"
-                  className="btn btn--primary"
-                  disabled={isSubmitting || selectedCodes.length === 0}
-                >
-                  {isSubmitting ? "Cargando solicitud..." : "Solicitar boletos"}
-                </button>
-              </div>
+              {!showLoading && !errorMessage && (
+                <div className="rifto-checkout__submit">
+                  <button
+                    type="submit"
+                    className="btn btn--primary"
+                    disabled={
+                      isSubmitting || selectedCodes.length === 0
+                    }
+                  >
+                    {isSubmitting
+                      ? "Procesando compra..."
+                      : "Solicitar boletos"}
+                  </button>
+                </div>
+              )}
             </form>
           </div>
 
@@ -270,27 +309,37 @@ export function OrderCheckout({
           </aside>
         </div>
 
-        {receipt && !isSubmitting && (
+        {showResult && (
           <div
             className={`rifto-receipt-banner ${
-              isApproved
+              orderResult === "approved"
                 ? "rifto-receipt-banner--approved"
-                : "rifto-receipt-banner--rejected"
+                : orderResult === "rejected"
+                  ? "rifto-receipt-banner--rejected"
+                  : "rifto-receipt-banner--error"
             }`}
           >
             <div className="rifto-receipt-banner__top">
               <div className="rifto-receipt-banner__status">
                 <FontAwesomeIcon
-                  icon={isApproved ? faCircleCheck : faCircleXmark}
+                  icon={
+                    orderResult === "approved"
+                      ? faCircleCheck
+                      : orderResult === "rejected"
+                        ? faCircleXmark
+                        : faTriangleExclamation
+                  }
                 />
                 <span>
-                  {isApproved
-                    ? "Todo en orden: tus boletos fueron asignados correctamente"
-                    : "La solicitud no fue aprobada; los boletos no quedaron asignados"}
+                  {orderResult === "approved"
+                    ? "¡Compra confirmada! Tus boletos fueron asignados correctamente"
+                    : orderResult === "rejected"
+                      ? "Compra rechazada: los boletos no quedaron asignados"
+                      : "No se pudo procesar la solicitud"}
                 </span>
               </div>
 
-              {receipt.receipt_code && (
+              {orderResult === "approved" && receipt?.receipt_code && (
                 <div className="rifto-receipt-code-box">
                   <span className="rifto-receipt-code-box__label">
                     Comprobante:
@@ -311,18 +360,36 @@ export function OrderCheckout({
             </div>
 
             <div className="rifto-receipt-banner__footer">
-              <span>
-                Total:{" "}
-                <strong>${Number(receipt.total_amount || 0).toFixed(2)}</strong>
-              </span>
-              {receipt.receipt_code && (
-                <Link
-                  to={`/comprobante/${encodeURIComponent(receipt.receipt_code)}`}
-                  className="btn btn--dark rifto-receipt-link"
+              {orderResult === "approved" && (
+                <>
+                  <span>
+                    Total:{" "}
+                    <strong>${Number(receipt?.total_amount || 0).toFixed(2)}</strong>
+                  </span>
+                  {receipt?.receipt_code && (
+                    <Link
+                      to={`/comprobante/${encodeURIComponent(receipt.receipt_code)}`}
+                      className="btn btn--dark rifto-receipt-link"
+                    >
+                      <span>Ver comprobante completo</span>
+                      <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
+                    </Link>
+                  )}
+                </>
+              )}
+              {orderResult === "rejected" && (
+                <button
+                  type="button"
+                  className="btn btn--secondary rifto-retry-btn"
+                  onClick={() => {
+                    setOrderResult("idle");
+                    setReceipt(null);
+                    setErrorMessage(null);
+                  }}
                 >
-                  <span>Ver comprobante completo</span>
                   <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
-                </Link>
+                  <span>Intentar con otros boletos</span>
+                </button>
               )}
             </div>
           </div>
@@ -377,19 +444,40 @@ export function OrderCheckout({
 
         .rifto-loading-box {
           margin-top: 16px;
-          padding: 14px 16px;
+          padding: 16px 18px;
           border-radius: var(--radius-md);
           background-color: var(--accent-primary-soft);
           border: 1px solid #a7f3d0;
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 14px;
           color: #065f46;
+          animation: rifto-loading-fade 0.4s ease-out;
         }
 
-        .rifto-spinner {
-          font-size: 1.25rem;
-          color: var(--accent-primary-hover);
+        .rifto-loader-circle {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          position: relative;
+          width: 40px;
+          height: 40px;
+        }
+
+        .rifto-loader-ring {
+          position: absolute;
+          inset: 0;
+          border: 3px solid transparent;
+          border-top-color: var(--accent-primary-hover);
+          border-radius: 50%;
+          animation: rifto-loader-spin 1s linear infinite;
+        }
+
+        .rifto-loader-ring--delayed {
+          border-top-color: #34d399;
+          animation-duration: 1.4s;
+          animation-delay: 0.2s;
+          opacity: 0.6;
         }
 
         .rifto-loading-box__text {
@@ -405,6 +493,12 @@ export function OrderCheckout({
 
         .rifto-checkout__alert {
           margin-top: 16px;
+        }
+
+        .rifto-checkout__alert--rejected {
+          background-color: var(--danger-bg);
+          border-color: var(--danger-border);
+          color: var(--danger-text);
         }
 
         .rifto-checkout__submit {
@@ -500,6 +594,7 @@ export function OrderCheckout({
           display: flex;
           flex-direction: column;
           gap: 14px;
+          animation: rifto-banner-slide 0.45s ease-out;
         }
 
         .rifto-receipt-banner--approved {
@@ -510,6 +605,13 @@ export function OrderCheckout({
         .rifto-receipt-banner--rejected {
           background-color: var(--danger-bg);
           border-color: var(--danger-border);
+          animation: rifto-banner-shake 0.5s ease-in-out;
+        }
+
+        .rifto-receipt-banner--error {
+          background-color: #fef3c7;
+          border-color: #f59e0b;
+          color: #92400e;
         }
 
         .rifto-receipt-banner__top {
@@ -552,7 +654,8 @@ export function OrderCheckout({
         }
 
         .rifto-copy-btn,
-        .rifto-receipt-link {
+        .rifto-receipt-link,
+        .rifto-retry-btn {
           height: 34px;
           padding: 0 12px;
           font-size: 0.84rem;
@@ -565,6 +668,46 @@ export function OrderCheckout({
           justify-content: space-between;
           gap: 12px;
           font-size: 0.92rem;
+        }
+
+        @keyframes rifto-loading-fade {
+          from {
+            opacity: 0;
+            transform: translateY(8px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @keyframes rifto-loader-spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
+        @keyframes rifto-banner-slide {
+          from {
+            opacity: 0;
+            transform: translateY(12px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @keyframes rifto-banner-shake {
+          0%, 100% {
+            transform: translateX(0);
+          }
+          20%, 60% {
+            transform: translateX(-6px);
+          }
+          40%, 80% {
+            transform: translateX(6px);
+          }
         }
 
         @media (max-width: 820px) {
