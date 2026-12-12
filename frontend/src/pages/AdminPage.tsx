@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChartLine,
+  faTicket,
   faListCheck,
   faCircleXmark,
   faCircleCheck,
   faPlusCircle,
   faImage,
   faPenToSquare,
+  faArrowLeft,
+  faRightFromBracket,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, riftoApi } from "../services/api";
 import type {
@@ -18,6 +21,15 @@ import type {
 import { useAuth } from "../context/AuthContext";
 
 const DEFAULT_IMAGE = "/rifa-default.svg";
+
+type AdminSection = "overview" | "create" | "edit" | "orders";
+
+const ADMIN_SECTIONS = [
+  { id: "overview", label: "Panel general", icon: faChartLine },
+  { id: "create", label: "Crear rifa", icon: faPlusCircle },
+  { id: "edit", label: "Editar rifa", icon: faPenToSquare },
+  { id: "orders", label: "Registro de compras", icon: faListCheck },
+] as const;
 
 interface PrizeFormState {
   title: string;
@@ -94,14 +106,18 @@ function ImagePreview({
 }
 
 export function AdminPage() {
-  const { token, isAuthenticated } = useAuth();
+  const { token, isAuthenticated, user, logout } = useAuth();
+  const navigate = useNavigate();
 
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
   const [orders, setOrders] = useState<Record<string, unknown>[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<"create" | "edit">("create");
+  const [activeSection, setActiveSection] =
+    useState<AdminSection>("overview");
+  const mode: "create" | "edit" =
+    activeSection === "edit" ? "edit" : "create";
   const [raffles, setRaffles] = useState<Raffle[]>([]);
   const [selectedRaffleId, setSelectedRaffleId] = useState<number | "">("");
   const [isLoadingRaffles, setIsLoadingRaffles] = useState(false);
@@ -198,6 +214,11 @@ export function AdminPage() {
     return <Navigate to="/login" state={{ from: "/admin" }} replace />;
   }
 
+  const handleAdminLogout = () => {
+    logout();
+    navigate("/");
+  };
+
   const resetForm = () => {
     setTitle("");
     setSubtitle("");
@@ -208,6 +229,18 @@ export function AdminPage() {
     setRaffleStatus("active");
     setBannerUrl("");
     setAdditionalPrizes(createEmptyPrizes());
+  };
+
+  const handleSectionChange = (section: AdminSection) => {
+    if (section === activeSection) return;
+
+    if (section === "create" || section === "edit") {
+      resetForm();
+      setSelectedRaffleId("");
+      setRaffleFeedback(null);
+    }
+
+    setActiveSection(section);
   };
 
   const handleBannerFileChange = (
@@ -396,51 +429,98 @@ export function AdminPage() {
     }
   };
 
-  const statEntries = Object.entries(stats ?? {}).filter(
-    ([, val]) => typeof val === "number" || typeof val === "string",
-  );
+  const statEntries = Object.entries(stats ?? {})
+    .flatMap(([group, value]) => {
+      if (value && typeof value === "object") {
+        return Object.entries(value).map(
+          ([key, nestedValue]) =>
+            [`${group} ${key}`, nestedValue] as [string, unknown],
+        );
+      }
+      return [[group, value] as [string, unknown]];
+    })
+    .filter(([, value]) => typeof value === "number" || typeof value === "string");
 
   return (
-    <div className="container section-block">
-      <div className="card rifto-admin-create">
-        <div className="rifto-admin-mode" role="group" aria-label="Modo de rifa">
-          <button
-            type="button"
-            className={`btn ${mode === "create" ? "btn--dark" : "btn--ghost"}`}
-            onClick={() => setMode("create")}
-            disabled={isSubmittingRaffle}
-          >
-            <FontAwesomeIcon icon={faPlusCircle} />
-            <span>Crear nueva rifa</span>
-          </button>
-          <button
-            type="button"
-            className={`btn ${mode === "edit" ? "btn--dark" : "btn--ghost"}`}
-            onClick={() => setMode("edit")}
-            disabled={isSubmittingRaffle}
-          >
-            <FontAwesomeIcon icon={faPenToSquare} />
-            <span>Editar rifa</span>
-          </button>
+    <div className="rifto-admin-layout">
+      <aside
+        className="rifto-admin-sidebar"
+        aria-label="Navegación del panel administrativo"
+      >
+        <Link to="/" className="rifto-admin-sidebar__brand">
+          <span className="rifto-admin-sidebar__brand-mark">
+            <FontAwesomeIcon icon={faTicket} />
+          </span>
+          <span className="rifto-admin-sidebar__brand-text">
+            <strong>RIFTO.</strong>
+            <span>Administración</span>
+          </span>
+        </Link>
+
+        <p className="rifto-admin-sidebar__label">Secciones</p>
+
+        <div className="rifto-admin-sidebar__menu">
+          {ADMIN_SECTIONS.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className={`rifto-admin-sidebar__item ${
+                activeSection === section.id
+                  ? "rifto-admin-sidebar__item--active"
+                  : ""
+              }`}
+              onClick={() => handleSectionChange(section.id)}
+              aria-current={
+                activeSection === section.id ? "page" : undefined
+              }
+            >
+              <FontAwesomeIcon icon={section.icon} />
+              <span>{section.label}</span>
+            </button>
+          ))}
         </div>
 
-        <div className="rifto-admin__head">
-          <span className="rifto-admin__icon">
-            <FontAwesomeIcon
-              icon={mode === "create" ? faPlusCircle : faPenToSquare}
-            />
-          </span>
-          <div>
-            <h1 className="rifto-admin__title">
-              {mode === "create" ? "Crear nueva rifa" : "Editar rifa"}
-            </h1>
-            <p className="rifto-admin__subtitle">
-              {mode === "create"
-                ? "Configura el evento, los boletos y los 3 premios adicionales."
-                : "Selecciona una rifa, actualiza sus datos y sus 3 premios adicionales."}
-            </p>
-          </div>
+        <div className="rifto-admin-sidebar__footer">
+          <Link to="/" className="rifto-admin-sidebar__store-link">
+            <FontAwesomeIcon icon={faArrowLeft} />
+            <span>Ver tienda</span>
+          </Link>
+
+          {user?.email && (
+            <span className="rifto-admin-sidebar__user">{user.email}</span>
+          )}
+
+          <button
+            type="button"
+            className="rifto-admin-sidebar__logout"
+            onClick={handleAdminLogout}
+          >
+            <FontAwesomeIcon icon={faRightFromBracket} />
+            <span>Salir</span>
+          </button>
         </div>
+      </aside>
+
+      <div className="rifto-admin-content">
+        {(activeSection === "create" || activeSection === "edit") && (
+          <div className="card rifto-admin-create">
+            <div className="rifto-admin__head">
+              <span className="rifto-admin__icon">
+                <FontAwesomeIcon
+                  icon={mode === "create" ? faPlusCircle : faPenToSquare}
+                />
+              </span>
+              <div>
+                <h1 className="rifto-admin__title">
+                  {mode === "create" ? "Crear nueva rifa" : "Editar rifa"}
+                </h1>
+                <p className="rifto-admin__subtitle">
+                  {mode === "create"
+                    ? "Configura el evento, los boletos y los 3 premios adicionales."
+                    : "Selecciona una rifa, actualiza sus datos y sus 3 premios adicionales."}
+                </p>
+              </div>
+            </div>
 
         {mode === "edit" && (
           <div className="form-field rifto-admin-raffle-select">
@@ -762,10 +842,12 @@ export function AdminPage() {
               </span>
             </button>
           </div>
-        </form>
-      </div>
+            </form>
+          </div>
+        )}
 
-      <div className="card rifto-admin-metrics">
+        {activeSection === "overview" && (
+          <div className="card rifto-admin-metrics">
         <div className="rifto-admin__head">
           <span className="rifto-admin__icon">
             <FontAwesomeIcon icon={faChartLine} />
@@ -785,11 +867,9 @@ export function AdminPage() {
           </div>
         )}
 
-        {isLoading ? (
-          <p className="rifto-admin__muted">Cargando métricas y órdenes...</p>
-        ) : (
-          <>
-            {statEntries.length > 0 && (
+            {isLoading ? (
+              <p className="rifto-admin__muted">Cargando métricas...</p>
+            ) : statEntries.length > 0 ? (
               <div className="rifto-stats-grid">
                 {statEntries.map(([key, value]) => (
                   <div key={key} className="rifto-stat-card">
@@ -802,63 +882,237 @@ export function AdminPage() {
                   </div>
                 ))}
               </div>
+            ) : (
+              <p className="rifto-admin__muted">
+                No hay métricas disponibles por ahora.
+              </p>
+            )}
+          </div>
+        )}
+
+        {activeSection === "orders" && (
+          <div className="card rifto-admin-orders">
+            <div className="rifto-admin__head">
+              <span className="rifto-admin__icon">
+                <FontAwesomeIcon icon={faListCheck} />
+              </span>
+              <div>
+                <h2 className="rifto-admin__title">Registro de compras</h2>
+                <p className="rifto-admin__subtitle">
+                  Consulta las órdenes realizadas y el estado de cada pago.
+                </p>
+              </div>
+            </div>
+
+            {errorMessage && (
+              <div
+                className="alert alert--error rifto-admin__alert"
+                role="alert"
+              >
+                <FontAwesomeIcon icon={faCircleXmark} />
+                <span>{errorMessage}</span>
+              </div>
             )}
 
-            <div className="rifto-orders-section">
-              <div className="rifto-orders-section__head">
-                <FontAwesomeIcon icon={faListCheck} />
-                <h2>Órdenes recientes ({orders.length})</h2>
-              </div>
-
-              {orders.length === 0 ? (
-                <p className="rifto-admin__muted">
-                  No hay órdenes registradas todavía.
-                </p>
-              ) : (
-                <div className="rifto-table-wrap">
-                  <table className="rifto-table">
-                    <thead>
-                      <tr>
-                        <th>Comprobante</th>
-                        <th>Participante</th>
-                        <th>Estado</th>
-                        <th>Total</th>
+            {isLoading ? (
+              <p className="rifto-admin__muted">Cargando compras...</p>
+            ) : orders.length === 0 ? (
+              <p className="rifto-admin__muted">
+                No hay órdenes registradas todavía.
+              </p>
+            ) : (
+              <div className="rifto-table-wrap">
+                <table className="rifto-table">
+                  <thead>
+                    <tr>
+                      <th>Comprobante</th>
+                      <th>Participante</th>
+                      <th>Estado</th>
+                      <th>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map((order, idx) => (
+                      <tr key={String(order.id ?? order.receipt_code ?? idx)}>
+                        <td className="rifto-mono">
+                          {String(order.receipt_code ?? "—")}
+                        </td>
+                        <td>
+                          {String(
+                            order.buyer_name ?? order.buyer_email ?? "—",
+                          )}
+                        </td>
+                        <td>{String(order.payment_status ?? "—")}</td>
+                        <td>${Number(order.total_amount ?? 0).toFixed(2)}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {orders.map((order, idx) => (
-                        <tr key={String(order.id ?? order.receipt_code ?? idx)}>
-                          <td className="rifto-mono">
-                            {String(order.receipt_code ?? "—")}
-                          </td>
-                          <td>
-                            {String(
-                              order.buyer_name ?? order.buyer_email ?? "—",
-                            )}
-                          </td>
-                          <td>{String(order.payment_status ?? "—")}</td>
-                          <td>${Number(order.total_amount ?? 0).toFixed(2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         )}
-      </div>
 
       <style>{`
-        .rifto-admin-metrics {
-          margin-top: 24px;
+        .rifto-admin-layout {
+          display: grid;
+          grid-template-columns: 260px minmax(0, 1fr);
+          min-height: 100vh;
+          background-color: var(--bg-page);
         }
 
-        .rifto-admin-mode {
+        .rifto-admin-sidebar {
+          position: sticky;
+          top: 0;
+          height: 100vh;
           display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          margin-bottom: 18px;
+          flex-direction: column;
+          padding: 24px 18px;
+          background-color: var(--bg-dark);
+          color: var(--text-inverse);
+          border-right: 1px solid var(--border-dark);
+        }
+
+        .rifto-admin-sidebar__brand {
+          display: flex;
+          align-items: center;
+          gap: 11px;
+          padding: 0 8px 24px;
+          border-bottom: 1px solid var(--border-dark);
+        }
+
+        .rifto-admin-sidebar__brand-mark {
+          width: 38px;
+          height: 38px;
+          border-radius: var(--radius-sm);
+          background-color: var(--accent-mint-soft);
+          color: var(--accent-mint);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1rem;
+          flex-shrink: 0;
+        }
+
+        .rifto-admin-sidebar__brand-text {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+        }
+
+        .rifto-admin-sidebar__brand-text strong {
+          font-size: 1.12rem;
+          letter-spacing: 0.04em;
+        }
+
+        .rifto-admin-sidebar__brand-text span {
+          color: var(--text-inverse-muted);
+          font-size: 0.72rem;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+        }
+
+        .rifto-admin-sidebar__label {
+          margin: 24px 10px 10px;
+          color: var(--text-inverse-muted);
+          font-size: 0.72rem;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+        }
+
+        .rifto-admin-sidebar__menu {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+
+        .rifto-admin-sidebar__item {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-height: 44px;
+          padding: 0 12px;
+          border: 1px solid transparent;
+          border-radius: var(--radius-sm);
+          background-color: transparent;
+          color: var(--text-inverse-muted);
+          font-size: 0.9rem;
+          font-weight: 600;
+          text-align: left;
+          transition: background-color 0.16s ease, color 0.16s ease,
+            border-color 0.16s ease;
+        }
+
+        .rifto-admin-sidebar__item:hover {
+          background-color: rgba(255, 255, 255, 0.06);
+          color: var(--text-inverse);
+        }
+
+        .rifto-admin-sidebar__item--active,
+        .rifto-admin-sidebar__item--active:hover {
+          background-color: var(--accent-mint-soft);
+          border-color: rgba(94, 234, 212, 0.2);
+          color: var(--accent-mint);
+        }
+
+        .rifto-admin-sidebar__footer {
+          margin-top: auto;
+          padding-top: 18px;
+          border-top: 1px solid var(--border-dark);
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+
+        .rifto-admin-sidebar__store-link,
+        .rifto-admin-sidebar__logout {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          width: 100%;
+          min-height: 40px;
+          padding: 0 10px;
+          border-radius: var(--radius-sm);
+          color: var(--text-inverse-muted);
+          font-size: 0.86rem;
+          font-weight: 600;
+          transition: background-color 0.16s ease, color 0.16s ease;
+        }
+
+        .rifto-admin-sidebar__store-link:hover,
+        .rifto-admin-sidebar__logout:hover {
+          background-color: rgba(255, 255, 255, 0.06);
+          color: var(--text-inverse);
+        }
+
+        .rifto-admin-sidebar__logout {
+          border: none;
+          background-color: transparent;
+          cursor: pointer;
+        }
+
+        .rifto-admin-sidebar__user {
+          padding: 0 10px;
+          color: var(--text-inverse-muted);
+          font-size: 0.76rem;
+          overflow-wrap: anywhere;
+        }
+
+        .rifto-admin-content {
+          min-width: 0;
+          padding: 32px clamp(20px, 4vw, 48px);
+        }
+
+        .rifto-admin-content > .card {
+          width: 100%;
+          max-width: 1180px;
+          margin: 0 auto;
+        }
+
+        .rifto-admin-metrics {
+          margin-top: 0;
         }
 
         .rifto-admin__head {
@@ -989,8 +1243,7 @@ export function AdminPage() {
           color: var(--accent-primary-hover);
         }
 
-        .rifto-admin__alert,
-        .rifto-orders-section {
+        .rifto-admin__alert {
           margin-top: 18px;
         }
 
@@ -1073,7 +1326,61 @@ export function AdminPage() {
           font-family: var(--font-mono);
           font-weight: 700;
         }
+
+        @media (max-width: 900px) {
+          .rifto-admin-layout {
+            grid-template-columns: 1fr;
+          }
+
+          .rifto-admin-sidebar {
+            position: relative;
+            height: auto;
+            padding: 16px;
+          }
+
+          .rifto-admin-sidebar__brand {
+            padding: 0 0 14px;
+          }
+
+          .rifto-admin-sidebar__label {
+            margin: 14px 8px 8px;
+          }
+
+          .rifto-admin-sidebar__menu {
+            flex-direction: row;
+            overflow-x: auto;
+            padding-bottom: 4px;
+          }
+
+          .rifto-admin-sidebar__item {
+            width: auto;
+            min-width: max-content;
+            flex-shrink: 0;
+          }
+
+          .rifto-admin-sidebar__footer {
+            margin-top: 14px;
+            padding-top: 14px;
+            flex-direction: row;
+            align-items: center;
+            flex-wrap: wrap;
+          }
+
+          .rifto-admin-sidebar__store-link,
+          .rifto-admin-sidebar__logout {
+            width: auto;
+          }
+
+          .rifto-admin-sidebar__user {
+            flex: 1;
+          }
+
+          .rifto-admin-content {
+            padding: 20px 16px 32px;
+          }
+        }
       `}</style>
+      </div>
     </div>
   );
 }
