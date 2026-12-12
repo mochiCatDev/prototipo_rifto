@@ -409,7 +409,14 @@ export function TicketGrid({
           </div>
         </div>
 
-        {selectedCodes.length > 0 && (
+        <div
+          className={`rifto-selected-tickets-shell ${
+            selectedCodes.length > 0
+              ? "rifto-selected-tickets-shell--open"
+              : ""
+          }`}
+          aria-hidden={selectedCodes.length === 0}
+        >
           <div
             className="rifto-selected-tickets"
             role="region"
@@ -456,7 +463,7 @@ export function TicketGrid({
               ))}
             </div>
           </div>
-        )}
+        </div>
 
         {showPagination && (
           <PaginationBar
@@ -586,8 +593,38 @@ export function TicketGrid({
           font-size: 0.85rem;
         }
 
-        .rifto-selected-tickets {
+        .rifto-selected-tickets-shell {
+          display: grid;
+          grid-template-rows: 0fr;
+          opacity: 0;
+          visibility: hidden;
+          transform: translateY(-8px);
+          margin-bottom: 0;
+          transition:
+            grid-template-rows 0.3s ease,
+            opacity 0.25s ease,
+            transform 0.3s ease,
+            margin-bottom 0.3s ease,
+            visibility 0s linear 0.3s;
+        }
+
+        .rifto-selected-tickets-shell--open {
+          grid-template-rows: 1fr;
+          opacity: 1;
+          visibility: visible;
+          transform: translateY(0);
           margin-bottom: 16px;
+          transition:
+            grid-template-rows 0.3s ease,
+            opacity 0.25s ease,
+            transform 0.3s ease,
+            margin-bottom 0.3s ease,
+            visibility 0s linear 0s;
+        }
+
+        .rifto-selected-tickets {
+          min-height: 0;
+          overflow: hidden;
           padding: 14px 16px;
           border: 1px solid #a7f3d0;
           border-radius: var(--radius-md);
