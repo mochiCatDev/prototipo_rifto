@@ -19,40 +19,43 @@ export function Navbar() {
   return (
     <header className="rifto-navbar">
       <div className="container rifto-navbar__inner">
-        <Link to="/" className="rifto-brand">
-          <span className="rifto-brand__mark">
-            <FontAwesomeIcon icon={faTicket} />
-          </span>
-          <span className="rifto-brand__text">
-            RIFTO<span className="rifto-brand__dot">.</span>
-          </span>
-        </Link>
+        <div>
+          <Link to="/" className="rifto-brand">
+            <span className="rifto-brand__mark">
+              <FontAwesomeIcon icon={faTicket} />
+            </span>
+            <span className="rifto-brand__text">
+              RIFTO<span className="rifto-brand__dot">.</span>
+            </span>
+          </Link>
+        </div>
+        <div>
+          <nav className="rifto-nav" aria-label="Navegación principal">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `rifto-nav__link ${isActive ? "rifto-nav__link--active" : ""}`
+              }
+            >
+              <FontAwesomeIcon icon={faTicket} />
+              <span>Sorteo</span>
+            </NavLink>
 
-        <nav className="rifto-nav" aria-label="Navegación principal">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              `rifto-nav__link ${isActive ? "rifto-nav__link--active" : ""}`
-            }
-          >
-            <FontAwesomeIcon icon={faTicket} />
-            <span>Sorteo</span>
-          </NavLink>
+            <NavLink
+              to="/comprobante"
+              className={({ isActive }) =>
+                `rifto-nav__link ${isActive ? "rifto-nav__link--active" : ""}`
+              }
+            >
+              <FontAwesomeIcon icon={faReceipt} />
+              <span>Comprobante</span>
+            </NavLink>
+          </nav>
+        </div>
 
-          <NavLink
-            to="/comprobante"
-            className={({ isActive }) =>
-              `rifto-nav__link ${isActive ? "rifto-nav__link--active" : ""}`
-            }
-          >
-            <FontAwesomeIcon icon={faReceipt} />
-            <span>Comprobante</span>
-          </NavLink>
-        </nav>
-
-        <div className="rifto-navbar__actions">
-          {isAuthenticated && (
+        {isAuthenticated && (
+          <div className="rifto-navbar__actions">
             <>
               {user?.email && (
                 <span className="rifto-navbar__user">{user.email}</span>
@@ -66,8 +69,8 @@ export function Navbar() {
                 <span>Salir</span>
               </button>
             </>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       <style>{`
@@ -98,6 +101,7 @@ export function Navbar() {
           font-weight: 800;
           font-size: 1.25rem;
           letter-spacing: 0.04em;
+          flex-shrink: 0;
         }
 
         .rifto-brand__mark {
@@ -120,6 +124,7 @@ export function Navbar() {
           display: flex;
           align-items: center;
           gap: 6px;
+          flex: 1;
         }
 
         .rifto-nav__link {
