@@ -222,6 +222,7 @@ export function HomePage() {
         tickets={tickets}
         selectedCodes={selectedCodes}
         onChangeSelected={setSelectedCodes}
+        onNotify={(message) => toast({ message, variant: "error" })}
         isLoading={isLoadingTickets}
       />
 

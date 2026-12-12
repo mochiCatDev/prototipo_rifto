@@ -6,7 +6,6 @@ import {
   faTicket,
   faXmark,
   faMagnifyingGlass,
-  faCircleExclamation,
   faChevronLeft,
   faChevronRight,
   faAnglesLeft,
@@ -21,6 +20,7 @@ interface TicketGridProps {
   tickets: Ticket[];
   selectedCodes: string[];
   onChangeSelected: (nextCodes: string[]) => void;
+  onNotify: (message: string) => void;
   isLoading?: boolean;
 }
 
@@ -181,6 +181,7 @@ export function TicketGrid({
   tickets,
   selectedCodes,
   onChangeSelected,
+  onNotify,
   isLoading = false,
 }: TicketGridProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -188,7 +189,6 @@ export function TicketGrid({
     "all" | "available" | "assigned"
   >("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [limitNotice, setLimitNotice] = useState<string | null>(null);
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
 
@@ -252,7 +252,6 @@ export function TicketGrid({
 
   const handleToggleTicket = (ticket: Ticket) => {
     if (ticket.status === "assigned") return;
-    setLimitNotice(null);
 
     const code = ticket.ticket_code;
     if (selectedSet.has(code)) {
@@ -261,7 +260,7 @@ export function TicketGrid({
     }
 
     if (selectedCodes.length >= MAX_TICKETS_PER_ORDER) {
-      setLimitNotice(
+      onNotify(
         `Solo puedes seleccionar hasta ${MAX_TICKETS_PER_ORDER} boletos por orden.`,
       );
       return;
@@ -272,10 +271,8 @@ export function TicketGrid({
 
   // Agrega boletos aleatorios disponibles conservando siempre los ya seleccionados
   const handleRandomSelect = (countToAdd: number) => {
-    setLimitNotice(null);
-
     if (selectedCodes.length >= MAX_TICKETS_PER_ORDER) {
-      setLimitNotice(
+      onNotify(
         `Ya alcanzaste el límite de ${MAX_TICKETS_PER_ORDER} boletos por orden.`,
       );
       return;
@@ -287,7 +284,7 @@ export function TicketGrid({
       .filter((code) => !selectedSet.has(code));
 
     if (!candidates.length) {
-      setLimitNotice("No hay más boletos disponibles para agregar.");
+      onNotify("No hay más boletos disponibles para agregar.");
       return;
     }
 
@@ -295,7 +292,7 @@ export function TicketGrid({
     const picked = pickRandomCodes(candidates, actualToAdd);
 
     if (actualToAdd < countToAdd) {
-      setLimitNotice(
+      onNotify(
         `Se agregaron ${actualToAdd} boleto(s) respetando el máximo de ${MAX_TICKETS_PER_ORDER} por orden y tu selección previa.`,
       );
     }
@@ -304,7 +301,6 @@ export function TicketGrid({
   };
 
   const handleClearSelection = () => {
-    setLimitNotice(null);
     onChangeSelected([]);
   };
 
@@ -399,9 +395,7 @@ export function TicketGrid({
                 key={n}
                 type="button"
                 className="btn btn--secondary"
-                disabled={
-                  isLoading || selectedCodes.length >= MAX_TICKETS_PER_ORDER
-                }
+                disabled={isLoading}
                 onClick={() => handleRandomSelect(n)}
                 title={`Agregar ${n} boleto(s) al azar conservando seleccionados`}
               >
@@ -465,13 +459,6 @@ export function TicketGrid({
                 </div>
               ))}
             </div>
-          </div>
-        )}
-
-        {limitNotice && (
-          <div className="alert alert--error rifto-grid-notice" role="status">
-            <FontAwesomeIcon icon={faCircleExclamation} />
-            <span>{limitNotice}</span>
           </div>
         )}
 
@@ -800,10 +787,6 @@ export function TicketGrid({
 
         .ticket-grid + .rifto-pagination {
           margin-top: 16px;
-        }
-
-        .rifto-grid-notice {
-          margin-bottom: 16px;
         }
 
         .rifto-grid-empty {
