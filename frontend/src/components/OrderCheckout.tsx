@@ -52,6 +52,7 @@ export function OrderCheckout({
   const [simulationStep, setSimulationStep] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [simulationTimer, setSimulationTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+  const [rejectedTickets, setRejectedTickets] = useState<string[]>([]);
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startTimeRef = useRef<number>(0);
@@ -88,6 +89,7 @@ export function OrderCheckout({
     setOrderResult("idle");
     setSimulationStep(0);
     setModalOpen(false);
+    setRejectedTickets([]);
     startTimeRef.current = Date.now();
 
     if (!selectedCodes.length) {
