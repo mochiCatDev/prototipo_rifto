@@ -9,6 +9,7 @@ import type { Raffle } from "../types/rifto";
 interface RaffleBannerProps {
   raffle: Raffle;
   onJumpToGrid: () => void;
+  onBuyNow?: () => void;
 }
 
 function formatDrawDate(drawsAt?: string | null): string | null {
@@ -31,7 +32,7 @@ function resolveBannerUrl(url?: string | null): string {
   return clean;
 }
 
-export function RaffleBanner({ raffle, onJumpToGrid }: RaffleBannerProps) {
+export function RaffleBanner({ raffle, onJumpToGrid, onBuyNow }: RaffleBannerProps) {
   const formattedDate = formatDrawDate(raffle.draws_at);
   const formattedPrice = Number(raffle.ticket_price || 0).toFixed(2);
   const bannerSrc = resolveBannerUrl(raffle.banner_url);
@@ -75,10 +76,19 @@ export function RaffleBanner({ raffle, onJumpToGrid }: RaffleBannerProps) {
             <button
               type="button"
               className="btn btn--primary"
-              onClick={onJumpToGrid}
+              onClick={onBuyNow ?? onJumpToGrid}
             >
-              Elegir mis boletos
+              {onBuyNow ? "¡Compra ya!" : "Elegir mis boletos"}
             </button>
+            {onBuyNow && (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={onJumpToGrid}
+              >
+                Ver boletos
+              </button>
+            )}
           </div>
         </div>
 
@@ -164,6 +174,13 @@ export function RaffleBanner({ raffle, onJumpToGrid }: RaffleBannerProps) {
 
         .rifto-meta-chip strong {
           color: var(--text-primary);
+        }
+
+        .rifto-banner__actions {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 10px;
         }
 
         .rifto-banner__media {
