@@ -159,8 +159,42 @@ router.post("/", async (req, res, next) => {
 
     const unavailable = lockedTickets.filter((t) => t.status !== "available");
     if (unavailable.length > 0) {
-      await connection.rollback();
+      const [rejectedResult] = await connection.execute(
+        `INSERT INTO orders (
+          raffle_id, user_id, buyer_name, buyer_email, buyer_phone,
+          ticket_count, unit_price, total_amount, payment_status,
+          receipt_code, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'rejected', ?, 1)`,
+        [
+          raffleId,
+          userId,
+          buyerName,
+          buyerEmail,
+          buyerPhone,
+          ticketCount,
+          unitPrice,
+          totalAmount,
+          receiptCode,
+        ],
+      );
+
+      await connection.commit();
+
       return res.status(409).json({
+        order: {
+          id: rejectedResult.insertId,
+          receipt_code: receiptCode,
+          raffle_id: raffleId,
+          buyer_name: buyerName,
+          buyer_email: buyerEmail,
+          ticket_count: ticketCount,
+          unit_price: unitPrice,
+          total_amount: totalAmount,
+          payment_status: "rejected",
+          is_demo: true,
+          ticket_codes: uniqueCodes,
+          assigned_tickets: [],
+        },
         error: "Uno o más boletos ya fueron asignados recientemente",
         unavailable_tickets: unavailable.map((t) => t.ticket_code),
       });
@@ -228,9 +262,51 @@ router.post("/", async (req, res, next) => {
     }
 
     if (err && err.code === "ER_DUP_ENTRY") {
-      return res.status(409).json({
-        error: "Conflicto al asignar boletos: uno de ellos ya fue tomado",
-      });
+      try {
+        const [rejectedResult] = await connection.execute(
+          `INSERT INTO orders (
+            raffle_id, user_id, buyer_name, buyer_email, buyer_phone,
+            ticket_count, unit_price, total_amount, payment_status,
+            receipt_code, is_demo
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'rejected', ?, 1)`,
+          [
+            raffleId,
+            userId,
+            buyerName,
+            buyerEmail,
+            buyerPhone,
+            ticketCount,
+            unitPrice,
+            totalAmount,
+            receiptCode,
+          ],
+        );
+
+        await connection.commit();
+
+        return res.status(409).json({
+          order: {
+            id: rejectedResult.insertId,
+            receipt_code: receiptCode,
+            raffle_id: raffleId,
+            buyer_name: buyerName,
+            buyer_email: buyerEmail,
+            ticket_count: ticketCount,
+            unit_price: unitPrice,
+            total_amount: totalAmount,
+            payment_status: "rejected",
+            is_demo: true,
+            ticket_codes: uniqueCodes,
+            assigned_tickets: [],
+          },
+          error: "Conflicto al asignar boletos: uno de ellos ya fue tomado",
+        });
+      } catch {
+        await connection.rollback();
+        return res.status(409).json({
+          error: "Conflicto al asignar boletos: uno de ellos ya fue tomado",
+        });
+      }
     }
 
     next(err);

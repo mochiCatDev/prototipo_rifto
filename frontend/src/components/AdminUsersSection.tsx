@@ -80,7 +80,11 @@ export function AdminUsersSection({
     const buyerMap = new Map<string, BuyerSummary>();
 
     for (const order of orders) {
-      if (order.payment_status !== "approved") continue;
+      if (
+        order.payment_status !== "approved" &&
+        order.payment_status !== "rejected"
+      )
+        continue;
 
       const email = normalizeEmail(String(order.buyer_email ?? ""));
       if (!email) continue;
@@ -94,9 +98,13 @@ export function AdminUsersSection({
           ? createdAt.toISOString()
           : null;
 
+      const isApproved = order.payment_status === "approved";
+
       if (current) {
         current.orderCount += 1;
-        current.totalSpent += Number(order.total_amount ?? 0);
+        if (isApproved) {
+          current.totalSpent += Number(order.total_amount ?? 0);
+        }
         if (
           createdAtValue &&
           (!current.lastOrderAt || createdAtValue > current.lastOrderAt)
@@ -111,7 +119,7 @@ export function AdminUsersSection({
           name: String(order.buyer_name ?? "Sin nombre"),
           email,
           orderCount: 1,
-          totalSpent: Number(order.total_amount ?? 0),
+          totalSpent: isApproved ? Number(order.total_amount ?? 0) : 0,
           lastOrderAt: createdAtValue,
         });
       }
