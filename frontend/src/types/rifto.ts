@@ -28,6 +28,7 @@ export interface Raffle {
   total_tickets: number;
   assigned_tickets?: number;
   available_tickets?: number;
+  order_count?: number;
   banner_url?: string | null;
   status?: "active" | "draft" | "closed";
   draws_at?: string | null;
@@ -89,6 +90,52 @@ export interface AuthUser {
 export interface LoginResponse {
   token: string;
   user?: AuthUser;
+}
+
+export interface DeleteRaffleResult {
+  message: string;
+  deleted: {
+    raffle_id: number;
+    tickets: number;
+    prizes: number;
+    orders: number;
+  };
+}
+
+export interface AdminTicketInventory {
+  tickets: Ticket[];
+  summary: {
+    total: number;
+    available: number;
+    assigned: number;
+  };
+  pagination: {
+    page: number;
+    page_size: number;
+    total_items: number;
+    total_pages: number;
+  };
+}
+
+export interface AdminParticipant {
+  order_id: number;
+  buyer_name: string;
+  buyer_email: string;
+  buyer_phone?: string | null;
+  ticket_count: number;
+  total_amount: number;
+  payment_status: PaymentStatus;
+  receipt_code: string;
+  created_at: string;
+  assigned_tickets: string[];
+}
+
+export interface AdminUser {
+  id: number;
+  name?: string | null;
+  email: string;
+  role: string;
+  created_at: string;
 }
 
 export interface AdminDashboardStats {

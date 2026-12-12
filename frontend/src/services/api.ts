@@ -1,7 +1,11 @@
 import type {
   AdminDashboardStats,
+  AdminParticipant,
+  AdminTicketInventory,
+  AdminUser,
   CreateOrderPayload,
   CreateRafflePayload,
+  DeleteRaffleResult,
   LoginResponse,
   OrderReceipt,
   Raffle,
@@ -52,7 +56,7 @@ async function request<T>(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  let data: unknown = null;
+  let data: unknown;
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
     data = await response.json();
@@ -115,6 +119,7 @@ function normalizeRaffle(raw: unknown): Raffle {
     total_tickets: totalTickets,
     assigned_tickets: assignedTickets,
     available_tickets: availableTickets,
+    order_count: Number(nestedRaffle.order_count ?? obj.order_count ?? 0),
     banner_url: nestedRaffle.banner_url
       ? String(nestedRaffle.banner_url)
       : null,
@@ -265,6 +270,16 @@ export const riftoApi = {
     return normalizeRaffle(data);
   },
 
+  async deleteAdminRaffle(
+    raffleId: number,
+    token: string,
+  ): Promise<DeleteRaffleResult> {
+    return request<DeleteRaffleResult>(`/admin/raffles/${raffleId}`, {
+      method: "DELETE",
+      token,
+    });
+  },
+
   async getAdminRaffles(token: string): Promise<Raffle[]> {
     const data = await request<unknown>("/admin/raffles", { token });
     const list = Array.isArray(data)
@@ -282,6 +297,126 @@ export const riftoApi = {
       token,
     });
     return normalizeRaffle(data);
+  },
+
+  async getAdminTicketInventory(
+    raffleId: number,
+    token: string,
+    options: {
+      page?: number;
+      pageSize?: number;
+      status?: TicketStatus | "all";
+      search?: string;
+    } = {},
+  ): Promise<AdminTicketInventory> {
+    const query = new URLSearchParams();
+    query.set("page", String(options.page ?? 1));
+    query.set("page_size", String(options.pageSize ?? 50));
+    if (options.status && options.status !== "all") {
+      query.set("status", options.status);
+    }
+    if (options.search?.trim()) {
+      query.set("search", options.search.trim());
+    }
+
+    const data = await request<unknown>(
+      `/admin/raffles/${raffleId}/tickets?${query.toString()}`,
+      { token },
+    );
+    const obj = (data && typeof data === "object" ? data : {}) as Record<
+      string,
+      unknown
+    >;
+    const rawTickets = Array.isArray(obj.tickets) ? obj.tickets : [];
+    const rawSummary = (
+      obj.summary && typeof obj.summary === "object" ? obj.summary : {}
+    ) as Record<string, unknown>;
+    const rawPagination = (
+      obj.pagination && typeof obj.pagination === "object"
+        ? obj.pagination
+        : {}
+    ) as Record<string, unknown>;
+
+    return {
+      tickets: rawTickets.map((ticket) => normalizeTicket(ticket, raffleId)),
+      summary: {
+        total: Number(rawSummary.total ?? 0),
+        available: Number(rawSummary.available ?? 0),
+        assigned: Number(rawSummary.assigned ?? 0),
+      },
+      pagination: {
+        page: Number(rawPagination.page ?? 1),
+        page_size: Number(rawPagination.page_size ?? 50),
+        total_items: Number(rawPagination.total_items ?? 0),
+        total_pages: Number(rawPagination.total_pages ?? 1),
+      },
+    };
+  },
+
+  async getAdminParticipants(
+    raffleId: number,
+    token: string,
+  ): Promise<AdminParticipant[]> {
+    const data = await request<unknown>(
+      `/admin/raffles/${raffleId}/participants`,
+      { token },
+    );
+    const list = Array.isArray(data)
+      ? data
+      : data &&
+          typeof data === "object" &&
+          Array.isArray((data as Record<string, unknown>).participants)
+        ? ((data as Record<string, unknown>).participants as unknown[])
+        : [];
+
+    return list.map((item) => {
+      const participant = (item && typeof item === "object" ? item : {}) as Record<
+        string,
+        unknown
+      >;
+      return {
+        order_id: Number(participant.order_id ?? 0),
+        buyer_name: String(participant.buyer_name ?? "—"),
+        buyer_email: String(participant.buyer_email ?? "—"),
+        buyer_phone: participant.buyer_phone
+          ? String(participant.buyer_phone)
+          : null,
+        ticket_count: Number(participant.ticket_count ?? 0),
+        total_amount: Number(participant.total_amount ?? 0),
+        payment_status:
+          participant.payment_status === "rejected" ? "rejected" : "approved",
+        receipt_code: String(participant.receipt_code ?? "—"),
+        created_at: String(participant.created_at ?? ""),
+        assigned_tickets: Array.isArray(participant.assigned_tickets)
+          ? participant.assigned_tickets.map(String)
+          : [],
+      };
+    });
+  },
+
+  async getAdminUsers(token: string): Promise<AdminUser[]> {
+    const data = await request<unknown>("/auth/admin/users", { token });
+    const list = Array.isArray(data)
+      ? data
+      : data &&
+          typeof data === "object" &&
+          Array.isArray((data as Record<string, unknown>).users)
+        ? ((data as Record<string, unknown>).users as unknown[])
+        : [];
+
+    return list.map((item) => {
+      const user = (item && typeof item === "object" ? item : {}) as Record<
+        string,
+        unknown
+      >;
+      return {
+        id: Number(user.id ?? 0),
+        name: user.name ? String(user.name) : null,
+        email: String(user.email ?? "—"),
+        role: String(user.role ?? "user"),
+        created_at: String(user.created_at ?? ""),
+      };
+    });
   },
 
   async getOrderByReceiptCode(receiptCode: string): Promise<OrderReceipt> {

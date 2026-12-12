@@ -199,7 +199,8 @@ router.get("/raffles", async (_req, res, next) => {
               r.total_tickets, r.status, r.draws_at, r.created_at,
               COUNT(t.id) AS generated_tickets,
               SUM(CASE WHEN t.status = 'available' THEN 1 ELSE 0 END) AS available_tickets,
-              SUM(CASE WHEN t.status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets
+              SUM(CASE WHEN t.status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets,
+              (SELECT COUNT(*) FROM orders o WHERE o.raffle_id = r.id) AS order_count
        FROM raffles r
        LEFT JOIN tickets t ON t.raffle_id = r.id
        GROUP BY r.id
@@ -237,6 +238,7 @@ router.get("/raffles", async (_req, res, next) => {
           total_tickets: storedTotal > 0 ? storedTotal : generated,
           assigned_tickets: Number(raffle.assigned_tickets || 0),
           available_tickets: Number(raffle.available_tickets || 0),
+          order_count: Number(raffle.order_count || 0),
           prizes: prizesByRaffle.get(raffle.id) || [],
         };
       }),
@@ -259,6 +261,90 @@ router.get("/raffles/:id", async (req, res, next) => {
     }
 
     return res.json(raffle);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/raffles/:id/tickets", async (req, res, next) => {
+  try {
+    const raffleId = Number(req.params.id);
+    if (!Number.isInteger(raffleId) || raffleId <= 0) {
+      return res.status(400).json({ error: "ID de sorteo inválido" });
+    }
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.page_size) || 50));
+    const status = req.query.status ? String(req.query.status).trim() : null;
+    const search = String(req.query.search || "").trim();
+
+    if (status && !["available", "assigned"].includes(status)) {
+      return res.status(400).json({ error: "Estado de boleto inválido" });
+    }
+
+    if (search && !/^\d{1,5}$/.test(search)) {
+      return res.status(400).json({
+        error: "La búsqueda debe contener solamente dígitos",
+      });
+    }
+
+    const where = ["raffle_id = ?"];
+    const params = [raffleId];
+
+    if (status) {
+      where.push("status = ?");
+      params.push(status);
+    }
+    if (search) {
+      where.push("ticket_code LIKE ?");
+      params.push(`%${search}%`);
+    }
+
+    const whereSql = where.join(" AND ");
+    const [[filteredSummary]] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM tickets
+       WHERE ${whereSql}`,
+      params,
+    );
+    const [[inventorySummary]] = await pool.execute(
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available,
+         SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS assigned
+       FROM tickets
+       WHERE raffle_id = ?`,
+      [raffleId],
+    );
+
+    const totalItems = Number(filteredSummary?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * pageSize;
+
+    const [tickets] = await pool.execute(
+      `SELECT id, raffle_id, ticket_code, status
+       FROM tickets
+       WHERE ${whereSql}
+       ORDER BY ticket_code ASC
+       LIMIT ? OFFSET ?`,
+      [...params, pageSize, offset],
+    );
+
+    return res.json({
+      tickets,
+      summary: {
+        total: Number(inventorySummary?.total || 0),
+        available: Number(inventorySummary?.available || 0),
+        assigned: Number(inventorySummary?.assigned || 0),
+      },
+      pagination: {
+        page: safePage,
+        page_size: pageSize,
+        total_items: totalItems,
+        total_pages: totalPages,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -517,6 +603,63 @@ router.patch("/raffles/:id", async (req, res, next) => {
 
     const updated = await getRafflePayload(raffleId);
     return res.json(updated);
+  } catch (err) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+        // La transacción ya pudo haber sido revertida
+      }
+    }
+    next(err);
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
+router.delete("/raffles/:id", async (req, res, next) => {
+  let connection;
+  try {
+    const raffleId = Number(req.params.id);
+    if (!Number.isInteger(raffleId) || raffleId <= 0) {
+      return res.status(400).json({ error: "ID de sorteo inválido" });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [raffles] = await connection.execute(
+      "SELECT id, title FROM raffles WHERE id = ? LIMIT 1 FOR UPDATE",
+      [raffleId],
+    );
+    const raffle = raffles[0];
+    if (!raffle) {
+      await connection.rollback();
+      return res.status(404).json({ error: "Sorteo no encontrado" });
+    }
+
+    const [[relatedCounts]] = await connection.execute(
+      `SELECT
+         (SELECT COUNT(*) FROM tickets WHERE raffle_id = ?) AS tickets_count,
+         (SELECT COUNT(*) FROM prizes WHERE raffle_id = ?) AS prizes_count,
+         (SELECT COUNT(*) FROM orders WHERE raffle_id = ?) AS orders_count`,
+      [raffleId, raffleId, raffleId],
+    );
+
+    await connection.execute("DELETE FROM orders WHERE raffle_id = ?", [raffleId]);
+    await connection.execute("DELETE FROM raffles WHERE id = ?", [raffleId]);
+
+    await connection.commit();
+
+    return res.json({
+      message: `La rifa "${raffle.title}" y sus datos relacionados fueron eliminados.`,
+      deleted: {
+        raffle_id: raffleId,
+        tickets: Number(relatedCounts?.tickets_count || 0),
+        prizes: Number(relatedCounts?.prizes_count || 0),
+        orders: Number(relatedCounts?.orders_count || 0),
+      },
+    });
   } catch (err) {
     if (connection) {
       try {

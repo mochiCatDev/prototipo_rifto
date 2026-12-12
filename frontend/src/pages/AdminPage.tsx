@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -12,6 +12,9 @@ import {
   faPenToSquare,
   faArrowLeft,
   faRightFromBracket,
+  faTrashCan,
+  faUsers,
+  faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, riftoApi } from "../services/api";
 import type {
@@ -20,16 +23,67 @@ import type {
 } from "../types/rifto";
 import { useAuth } from "../context/AuthContext";
 
+const AdminTicketsSection = lazy(() =>
+  import("../components/AdminTicketsSection").then((module) => ({
+    default: module.AdminTicketsSection,
+  })),
+);
+const AdminParticipantsSection = lazy(() =>
+  import("../components/AdminParticipantsSection").then((module) => ({
+    default: module.AdminParticipantsSection,
+  })),
+);
+const AdminUsersSection = lazy(() =>
+  import("../components/AdminUsersSection").then((module) => ({
+    default: module.AdminUsersSection,
+  })),
+);
+const AdminOrdersSection = lazy(() =>
+  import("../components/AdminOrdersSection").then((module) => ({
+    default: module.AdminOrdersSection,
+  })),
+);
+
 const DEFAULT_IMAGE = "/rifa-default.svg";
 
-type AdminSection = "overview" | "create" | "edit" | "orders";
+type AdminSection =
+  | "overview"
+  | "create"
+  | "edit"
+  | "orders"
+  | "tickets"
+  | "participants"
+  | "users";
 
 const ADMIN_SECTIONS = [
   { id: "overview", label: "Panel general", icon: faChartLine },
   { id: "create", label: "Crear rifa", icon: faPlusCircle },
   { id: "edit", label: "Editar rifa", icon: faPenToSquare },
   { id: "orders", label: "Registro de compras", icon: faListCheck },
+  { id: "tickets", label: "Boletos", icon: faTicket },
+  { id: "participants", label: "Participantes", icon: faUsers },
+  { id: "users", label: "Usuarios y acceso", icon: faUser },
 ] as const;
+
+const RAFFLE_STATUS_LABELS = {
+  active: "Activa",
+  draft: "Borrador",
+  closed: "Cerrada",
+} as const;
+
+function normalizeAdminOrders(ordersData: unknown): Record<string, unknown>[] {
+  const list = Array.isArray(ordersData)
+    ? ordersData
+    : ordersData &&
+        typeof ordersData === "object" &&
+        Array.isArray((ordersData as Record<string, unknown>).orders)
+      ? ((ordersData as Record<string, unknown>).orders as unknown[])
+      : [];
+
+  return list.filter((item): item is Record<string, unknown> =>
+    Boolean(item && typeof item === "object"),
+  );
+}
 
 interface PrizeFormState {
   title: string;
@@ -140,6 +194,16 @@ export function AdminPage() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [managementFeedback, setManagementFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [rafflePendingDelete, setRafflePendingDelete] =
+    useState<Raffle | null>(null);
+  const [isDeletingRaffle, setIsDeletingRaffle] = useState(false);
+  const [isUpdatingRaffleId, setIsUpdatingRaffleId] = useState<number | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!token) return;
@@ -156,19 +220,7 @@ export function AdminPage() {
         if (!active) return;
         setStats(dashData);
 
-        const list = Array.isArray(ordersData)
-          ? ordersData
-          : ordersData &&
-              typeof ordersData === "object" &&
-              Array.isArray((ordersData as Record<string, unknown>).orders)
-            ? ((ordersData as Record<string, unknown>).orders as unknown[])
-            : [];
-
-        setOrders(
-          list.filter((item): item is Record<string, unknown> =>
-            Boolean(item && typeof item === "object"),
-          ),
-        );
+        setOrders(normalizeAdminOrders(ordersData));
       })
       .catch((err) => {
         if (!active) return;
@@ -187,6 +239,25 @@ export function AdminPage() {
     return () => {
       active = false;
     };
+  }, [token]);
+
+  const refreshAdminOverview = useCallback(async () => {
+    if (!token) return;
+
+    try {
+      const [dashData, ordersData] = await Promise.all([
+        riftoApi.getAdminDashboard(token),
+        riftoApi.getAdminOrders(token),
+      ]);
+      setStats(dashData);
+      setOrders(normalizeAdminOrders(ordersData));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("No fue posible actualizar la información administrativa.");
+      }
+    }
   }, [token]);
 
   const loadAdminRaffles = useCallback(async () => {
@@ -319,6 +390,108 @@ export function AdminPage() {
     setSelectedRaffleId(raffleId);
     if (raffle) {
       populateFormFromRaffle(raffle);
+    }
+  };
+
+  const handleEditRaffleFromManagement = (raffle: Raffle) => {
+    setSelectedRaffleId(raffle.id);
+    populateFormFromRaffle(raffle);
+    setRaffleFeedback(null);
+    setManagementFeedback(null);
+    setActiveSection("edit");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleChangeRaffleStatus = async (
+    raffle: Raffle,
+    status: "active" | "draft" | "closed",
+  ) => {
+    if (!token || raffle.status === status) return;
+
+    setIsUpdatingRaffleId(raffle.id);
+    try {
+      const updated = await riftoApi.updateRaffle(
+        raffle.id,
+        { status },
+        token,
+      );
+      setRaffles((current) =>
+        current.map((item) =>
+          item.id === raffle.id
+            ? {
+                ...item,
+                ...updated,
+                order_count: item.order_count,
+                prizes: updated.prizes?.length ? updated.prizes : item.prizes,
+              }
+            : item,
+        ),
+      );
+      setManagementFeedback({
+        type: "success",
+        text: `El estado de la rifa "${updated.title}" cambió a ${RAFFLE_STATUS_LABELS[status].toLowerCase()}.`,
+      });
+      await refreshAdminOverview();
+    } catch (err) {
+      setManagementFeedback({
+        type: "error",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : "No fue posible cambiar el estado de la rifa.",
+      });
+    } finally {
+      setIsUpdatingRaffleId(null);
+    }
+  };
+
+  const handleRequestDeleteRaffle = (raffle: Raffle) => {
+    setManagementFeedback(null);
+    setRafflePendingDelete(raffle);
+  };
+
+  const handleCancelDeleteRaffle = () => {
+    if (isDeletingRaffle) return;
+    setRafflePendingDelete(null);
+    setManagementFeedback(null);
+  };
+
+  const handleConfirmDeleteRaffle = async () => {
+    if (!token || !rafflePendingDelete) return;
+
+    setIsDeletingRaffle(true);
+    try {
+      const result = await riftoApi.deleteAdminRaffle(
+        rafflePendingDelete.id,
+        token,
+      );
+      const deletedRaffleId = rafflePendingDelete.id;
+
+      setRaffles((current) =>
+        current.filter((raffle) => raffle.id !== deletedRaffleId),
+      );
+      if (selectedRaffleId === deletedRaffleId) {
+        setSelectedRaffleId("");
+        resetForm();
+      }
+
+      setRafflePendingDelete(null);
+      setManagementFeedback({
+        type: "success",
+        text: `${result.message} Se eliminaron ${result.deleted.tickets} boleto(s), ${result.deleted.prizes} premio(s) y ${result.deleted.orders} orden(es).`,
+      });
+
+      await Promise.all([loadAdminRaffles(), refreshAdminOverview()]);
+    } catch (err) {
+      setManagementFeedback({
+        type: "error",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : "No fue posible eliminar la rifa.",
+      });
+    } finally {
+      setIsDeletingRaffle(false);
     }
   };
 
@@ -847,111 +1020,260 @@ export function AdminPage() {
         )}
 
         {activeSection === "overview" && (
-          <div className="card rifto-admin-metrics">
-        <div className="rifto-admin__head">
-          <span className="rifto-admin__icon">
-            <FontAwesomeIcon icon={faChartLine} />
-          </span>
-          <div>
-            <h2 className="rifto-admin__title">Panel de control</h2>
-            <p className="rifto-admin__subtitle">
-              Resumen operativo de boletos, recaudación y órdenes registradas.
-            </p>
-          </div>
-        </div>
-
-        {errorMessage && (
-          <div className="alert alert--error rifto-admin__alert" role="alert">
-            <FontAwesomeIcon icon={faCircleXmark} />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-            {isLoading ? (
-              <p className="rifto-admin__muted">Cargando métricas...</p>
-            ) : statEntries.length > 0 ? (
-              <div className="rifto-stats-grid">
-                {statEntries.map(([key, value]) => (
-                  <div key={key} className="rifto-stat-card">
-                    <span className="rifto-stat-card__label">
-                      {key.replaceAll("_", " ")}
-                    </span>
-                    <strong className="rifto-stat-card__value">
-                      {String(value)}
-                    </strong>
-                  </div>
-                ))}
+          <>
+            <div className="card rifto-admin-metrics">
+              <div className="rifto-admin__head">
+                <span className="rifto-admin__icon">
+                  <FontAwesomeIcon icon={faChartLine} />
+                </span>
+                <div>
+                  <h2 className="rifto-admin__title">Panel de control</h2>
+                  <p className="rifto-admin__subtitle">
+                    Resumen operativo de boletos, recaudación y órdenes
+                    registradas.
+                  </p>
+                </div>
               </div>
-            ) : (
-              <p className="rifto-admin__muted">
-                No hay métricas disponibles por ahora.
-              </p>
-            )}
-          </div>
-        )}
 
-        {activeSection === "orders" && (
-          <div className="card rifto-admin-orders">
-            <div className="rifto-admin__head">
-              <span className="rifto-admin__icon">
-                <FontAwesomeIcon icon={faListCheck} />
-              </span>
-              <div>
-                <h2 className="rifto-admin__title">Registro de compras</h2>
-                <p className="rifto-admin__subtitle">
-                  Consulta las órdenes realizadas y el estado de cada pago.
+              {errorMessage && (
+                <div
+                  className="alert alert--error rifto-admin__alert"
+                  role="alert"
+                >
+                  <FontAwesomeIcon icon={faCircleXmark} />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+
+              {isLoading ? (
+                <p className="rifto-admin__muted">Cargando métricas...</p>
+              ) : statEntries.length > 0 ? (
+                <div className="rifto-stats-grid">
+                  {statEntries.map(([key, value]) => (
+                    <div key={key} className="rifto-stat-card">
+                      <span className="rifto-stat-card__label">
+                        {key.replaceAll("_", " ")}
+                      </span>
+                      <strong className="rifto-stat-card__value">
+                        {String(value)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rifto-admin__muted">
+                  No hay métricas disponibles por ahora.
                 </p>
-              </div>
+              )}
             </div>
 
-            {errorMessage && (
-              <div
-                className="alert alert--error rifto-admin__alert"
-                role="alert"
-              >
-                <FontAwesomeIcon icon={faCircleXmark} />
-                <span>{errorMessage}</span>
+            <div className="card rifto-admin-raffle-management">
+              <div className="rifto-admin__head">
+                <span className="rifto-admin__icon">
+                  <FontAwesomeIcon icon={faTicket} />
+                </span>
+                <div>
+                  <h2 className="rifto-admin__title">Control de rifas</h2>
+                  <p className="rifto-admin__subtitle">
+                    Revisa los boletos, premios y compras de cada rifa. También
+                    puedes modificarla o eliminarla.
+                  </p>
+                </div>
               </div>
-            )}
 
-            {isLoading ? (
-              <p className="rifto-admin__muted">Cargando compras...</p>
-            ) : orders.length === 0 ? (
-              <p className="rifto-admin__muted">
-                No hay órdenes registradas todavía.
-              </p>
-            ) : (
-              <div className="rifto-table-wrap">
-                <table className="rifto-table">
-                  <thead>
-                    <tr>
-                      <th>Comprobante</th>
-                      <th>Participante</th>
-                      <th>Estado</th>
-                      <th>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((order, idx) => (
-                      <tr key={String(order.id ?? order.receipt_code ?? idx)}>
-                        <td className="rifto-mono">
-                          {String(order.receipt_code ?? "—")}
-                        </td>
-                        <td>
-                          {String(
-                            order.buyer_name ?? order.buyer_email ?? "—",
+              {managementFeedback && (
+                <div
+                  className={`alert rifto-admin__alert ${
+                    managementFeedback.type === "success"
+                      ? "alert--success"
+                      : "alert--error"
+                  }`}
+                  role="status"
+                >
+                  <FontAwesomeIcon
+                    icon={
+                      managementFeedback.type === "success"
+                        ? faCircleCheck
+                        : faCircleXmark
+                    }
+                  />
+                  <span>{managementFeedback.text}</span>
+                </div>
+              )}
+
+              {isLoadingRaffles ? (
+                <p className="rifto-admin__muted">Cargando rifas...</p>
+              ) : raffles.length === 0 ? (
+                <p className="rifto-admin__muted">
+                  Todavía no hay rifas registradas. Crea la primera desde la
+                  sección “Crear rifa”.
+                </p>
+              ) : (
+                <div className="rifto-admin-raffle-list">
+                  {raffles.map((raffle) => {
+                    const status = raffle.status ?? "draft";
+                    const prizes = raffle.prizes ?? [];
+                    const assignedTickets = raffle.assigned_tickets ?? 0;
+                    const availableTickets =
+                      raffle.available_tickets ??
+                      Math.max(0, raffle.total_tickets - assignedTickets);
+
+                    return (
+                      <article
+                        key={raffle.id}
+                        className="rifto-admin-raffle-item"
+                      >
+                        <div className="rifto-admin-raffle-item__head">
+                          <div>
+                            <span className="rifto-admin-raffle-item__id">
+                              Rifa #{raffle.id}
+                            </span>
+                            <h3 className="rifto-admin-raffle-item__title">
+                              {raffle.title}
+                            </h3>
+                            {raffle.subtitle && (
+                              <p className="rifto-admin-raffle-item__subtitle">
+                                {raffle.subtitle}
+                              </p>
+                            )}
+                          </div>
+                          <span
+                            className={`rifto-admin-raffle-status rifto-admin-raffle-status--${status}`}
+                          >
+                            {RAFFLE_STATUS_LABELS[status]}
+                          </span>
+                        </div>
+
+                        <div className="rifto-admin-raffle-item__metrics">
+                          <span>
+                            <strong>{raffle.total_tickets}</strong> total
+                          </span>
+                          <span>
+                            <strong>{availableTickets}</strong> disponibles
+                          </span>
+                          <span>
+                            <strong>{assignedTickets}</strong> asignados
+                          </span>
+                          <span>
+                            <strong>{raffle.order_count ?? 0}</strong> compras
+                          </span>
+                          <span>
+                            <strong>
+                              ${Number(raffle.ticket_price || 0).toFixed(2)}
+                            </strong>{" "}
+                            por boleto
+                          </span>
+                        </div>
+
+                        <div className="rifto-admin-raffle-item__prizes">
+                          <div className="rifto-admin-raffle-item__prizes-head">
+                            <strong>Premios</strong>
+                            <span>{prizes.length}</span>
+                          </div>
+                          {prizes.length > 0 ? (
+                            <ul>
+                              {prizes.map((prize, index) => (
+                                <li key={prize.id ?? `${raffle.id}-${index}`}>
+                                  {prize.title}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>Esta rifa todavía no tiene premios.</p>
                           )}
-                        </td>
-                        <td>{String(order.payment_status ?? "—")}</td>
-                        <td>${Number(order.total_amount ?? 0).toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                        </div>
+
+                        <div className="rifto-admin-raffle-item__actions">
+                          <label className="rifto-admin-raffle-status-select">
+                            <span>Estado</span>
+                            <select
+                              className="form-select"
+                              value={status}
+                              onChange={(event) =>
+                                void handleChangeRaffleStatus(
+                                  raffle,
+                                  event.target.value as
+                                    | "active"
+                                    | "draft"
+                                    | "closed",
+                                )
+                              }
+                              disabled={
+                                isUpdatingRaffleId === raffle.id ||
+                                isSubmittingRaffle ||
+                                isDeletingRaffle
+                              }
+                            >
+                              <option value="active">Activa</option>
+                              <option value="draft">Borrador</option>
+                              <option value="closed">Cerrada</option>
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn--secondary"
+                            onClick={() => handleEditRaffleFromManagement(raffle)}
+                            disabled={
+                              isSubmittingRaffle ||
+                              isDeletingRaffle ||
+                              isUpdatingRaffleId !== null
+                            }
+                          >
+                            <FontAwesomeIcon icon={faPenToSquare} />
+                            <span>Editar rifa</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn rifto-admin-delete-btn"
+                            onClick={() => handleRequestDeleteRaffle(raffle)}
+                            disabled={
+                              isSubmittingRaffle ||
+                              isDeletingRaffle ||
+                              isUpdatingRaffleId !== null
+                            }
+                          >
+                            <FontAwesomeIcon icon={faTrashCan} />
+                            <span>Eliminar</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
         )}
+
+        <Suspense
+          fallback={
+            <div className="card rifto-admin__muted">Cargando sección...</div>
+          }
+        >
+          {activeSection === "orders" && (
+            <AdminOrdersSection
+              orders={orders}
+              raffles={raffles}
+              isLoading={isLoading}
+              errorMessage={errorMessage}
+            />
+          )}
+
+          {activeSection === "tickets" && (
+            <AdminTicketsSection raffles={raffles} token={token ?? ""} />
+          )}
+
+          {activeSection === "participants" && (
+            <AdminParticipantsSection raffles={raffles} token={token ?? ""} />
+          )}
+
+          {activeSection === "users" && (
+            <AdminUsersSection
+              token={token ?? ""}
+              orders={orders}
+            />
+          )}
+        </Suspense>
 
       <style>{`
         .rifto-admin-layout {
@@ -967,6 +1289,7 @@ export function AdminPage() {
           height: 100vh;
           display: flex;
           flex-direction: column;
+          overflow-y: auto;
           padding: 24px 18px;
           background-color: var(--bg-dark);
           color: var(--text-inverse);
@@ -1113,6 +1436,281 @@ export function AdminPage() {
 
         .rifto-admin-metrics {
           margin-top: 0;
+        }
+
+        .rifto-admin-raffle-management {
+          margin-top: 24px;
+        }
+
+        .rifto-admin-raffle-list {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+          gap: 16px;
+        }
+
+        .rifto-admin-raffle-item {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+          padding: 18px;
+          border: 1px solid var(--border-light);
+          border-radius: var(--radius-md);
+          background-color: var(--bg-surface);
+        }
+
+        .rifto-admin-raffle-item__head {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 12px;
+        }
+
+        .rifto-admin-raffle-item__id {
+          display: block;
+          margin-bottom: 3px;
+          color: var(--text-muted);
+          font-size: 0.72rem;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+        }
+
+        .rifto-admin-raffle-item__title {
+          margin: 0;
+          font-size: 1.05rem;
+          font-weight: 800;
+          color: var(--text-primary);
+        }
+
+        .rifto-admin-raffle-item__subtitle {
+          margin: 4px 0 0;
+          color: var(--text-secondary);
+          font-size: 0.84rem;
+        }
+
+        .rifto-admin-raffle-status {
+          display: inline-flex;
+          align-items: center;
+          min-height: 28px;
+          padding: 0 10px;
+          border-radius: var(--radius-full);
+          font-size: 0.74rem;
+          font-weight: 800;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+
+        .rifto-admin-raffle-status--active {
+          background-color: var(--accent-primary-soft);
+          color: var(--accent-primary-hover);
+        }
+
+        .rifto-admin-raffle-status--draft {
+          background-color: #fef3c7;
+          color: #92400e;
+        }
+
+        .rifto-admin-raffle-status--closed {
+          background-color: var(--danger-bg);
+          color: var(--danger-text);
+        }
+
+        .rifto-admin-raffle-item__metrics {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .rifto-admin-raffle-item__metrics span {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 4px;
+          padding: 5px 9px;
+          border-radius: var(--radius-xs);
+          background-color: var(--bg-subtle);
+          color: var(--text-secondary);
+          font-size: 0.74rem;
+        }
+
+        .rifto-admin-raffle-item__metrics strong {
+          color: var(--text-primary);
+          font-family: var(--font-mono);
+          font-size: 0.82rem;
+        }
+
+        .rifto-admin-raffle-item__prizes {
+          padding: 12px 14px;
+          border-radius: var(--radius-sm);
+          background-color: var(--bg-subtle);
+        }
+
+        .rifto-admin-raffle-item__prizes-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 8px;
+          font-size: 0.84rem;
+        }
+
+        .rifto-admin-raffle-item__prizes-head span {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 24px;
+          height: 24px;
+          border-radius: var(--radius-full);
+          background-color: var(--bg-surface);
+          color: var(--text-secondary);
+          font-size: 0.74rem;
+          font-weight: 700;
+        }
+
+        .rifto-admin-raffle-item__prizes ul {
+          margin: 0;
+          padding-left: 18px;
+          color: var(--text-secondary);
+          font-size: 0.82rem;
+        }
+
+        .rifto-admin-raffle-item__prizes li + li {
+          margin-top: 3px;
+        }
+
+        .rifto-admin-raffle-item__prizes p {
+          margin: 0;
+          color: var(--text-muted);
+          font-size: 0.82rem;
+        }
+
+        .rifto-admin-raffle-item__actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: auto;
+          padding-top: 2px;
+        }
+
+        .rifto-admin-raffle-item__actions .btn {
+          height: 38px;
+          font-size: 0.82rem;
+        }
+
+        .rifto-admin-raffle-status-select {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          margin-right: auto;
+          color: var(--text-secondary);
+          font-size: 0.78rem;
+          font-weight: 600;
+        }
+
+        .rifto-admin-raffle-status-select .form-select {
+          width: 116px;
+          height: 38px;
+          padding: 0 28px 0 10px;
+          font-size: 0.8rem;
+        }
+
+        .rifto-admin-delete-btn {
+          background-color: var(--danger-bg);
+          border-color: var(--danger-border);
+          color: var(--danger-text);
+        }
+
+        .rifto-admin-delete-btn:hover:not(:disabled) {
+          background-color: #fee2e2;
+          color: #991b1b;
+        }
+
+        .rifto-admin-delete-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 1100;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          background-color: rgba(15, 20, 25, 0.62);
+        }
+
+        .rifto-admin-delete-modal {
+          width: min(480px, 100%);
+          padding: 24px;
+          border-radius: var(--radius-lg);
+          background-color: var(--bg-surface);
+          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+        }
+
+        .rifto-admin-delete-modal__icon {
+          width: 46px;
+          height: 46px;
+          margin-bottom: 14px;
+          border-radius: var(--radius-sm);
+          background-color: var(--danger-bg);
+          color: var(--danger-text);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 1.2rem;
+        }
+
+        .rifto-admin-delete-modal h2 {
+          margin: 0;
+          font-size: 1.3rem;
+          font-weight: 800;
+        }
+
+        .rifto-admin-delete-modal > p {
+          margin: 8px 0 0;
+          color: var(--text-secondary);
+          font-size: 0.92rem;
+        }
+
+        .rifto-admin-delete-modal__summary {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 8px;
+          margin-top: 18px;
+        }
+
+        .rifto-admin-delete-modal__summary span {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          padding: 10px;
+          border-radius: var(--radius-sm);
+          background-color: var(--bg-subtle);
+          color: var(--text-secondary);
+          font-size: 0.74rem;
+          text-align: center;
+        }
+
+        .rifto-admin-delete-modal__summary strong {
+          color: var(--text-primary);
+          font-family: var(--font-mono);
+          font-size: 1rem;
+        }
+
+        .rifto-admin-delete-modal__warning {
+          padding: 12px 14px;
+          border: 1px solid var(--danger-border);
+          border-radius: var(--radius-sm);
+          background-color: var(--danger-bg);
+          color: var(--danger-text) !important;
+          font-size: 0.82rem !important;
+        }
+
+        .rifto-admin-delete-modal .alert {
+          margin-top: 14px;
+        }
+
+        .rifto-admin-delete-modal__actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 8px;
+          margin-top: 20px;
         }
 
         .rifto-admin__head {
@@ -1381,6 +1979,79 @@ export function AdminPage() {
         }
       `}</style>
       </div>
+
+      {rafflePendingDelete && (
+        <div
+          className="rifto-admin-delete-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              handleCancelDeleteRaffle();
+            }
+          }}
+        >
+          <div
+            className="rifto-admin-delete-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="rifto-delete-raffle-title"
+          >
+            <div className="rifto-admin-delete-modal__icon">
+              <FontAwesomeIcon icon={faCircleXmark} />
+            </div>
+            <h2 id="rifto-delete-raffle-title">Eliminar rifa</h2>
+            <p>
+              Vas a eliminar <strong>{rafflePendingDelete.title}</strong> y
+              todos sus datos relacionados.
+            </p>
+
+            <div className="rifto-admin-delete-modal__summary">
+              <span>
+                <strong>{rafflePendingDelete.total_tickets}</strong> boletos
+              </span>
+              <span>
+                <strong>{rafflePendingDelete.prizes?.length ?? 0}</strong> premios
+              </span>
+              <span>
+                <strong>{rafflePendingDelete.order_count ?? 0}</strong> órdenes
+              </span>
+            </div>
+
+            <p className="rifto-admin-delete-modal__warning">
+              Esta acción es permanente y también eliminará las compras y
+              comprobantes asociados a esta rifa.
+            </p>
+
+            {managementFeedback?.type === "error" && (
+              <div className="alert alert--error" role="alert">
+                <FontAwesomeIcon icon={faCircleXmark} />
+                <span>{managementFeedback.text}</span>
+              </div>
+            )}
+
+            <div className="rifto-admin-delete-modal__actions">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={handleCancelDeleteRaffle}
+                disabled={isDeletingRaffle}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn rifto-admin-delete-btn"
+                onClick={() => void handleConfirmDeleteRaffle()}
+                disabled={isDeletingRaffle}
+              >
+                <FontAwesomeIcon icon={faTrashCan} />
+                <span>
+                  {isDeletingRaffle ? "Eliminando..." : "Eliminar rifa"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
