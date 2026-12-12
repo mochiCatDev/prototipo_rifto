@@ -167,44 +167,40 @@ router.use(requireAuth, requireRole("admin"));
 router.get("/dashboard", async (_req, res, next) => {
   try {
     const [[raffleCounts]] = await pool.execute(
-      `SELECT
-         COUNT(*) AS total_raffles,
-         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_raffles
-       FROM raffles`,
+      `SELECT COUNT(*) AS total FROM raffles`,
     );
 
-    const [[orderStats]] = await pool.execute(
+    const [[ordenStats]] = await pool.execute(
       `SELECT
-         COUNT(*) AS total_orders,
-         SUM(CASE WHEN payment_status = 'approved' THEN 1 ELSE 0 END) AS approved_orders,
-         SUM(CASE WHEN payment_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_orders,
-         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS approved_total
+         COUNT(*) AS total,
+         SUM(CASE WHEN payment_status = 'approved' THEN 1 ELSE 0 END) AS aprobadas,
+         SUM(CASE WHEN payment_status = 'rejected' THEN 1 ELSE 0 END) AS rechazadas,
+         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS total_aprobadas
        FROM orders`,
     );
 
-    const [[ticketStats]] = await pool.execute(
+    const [[boletoStats]] = await pool.execute(
       `SELECT
-         COUNT(*) AS total_tickets,
-         SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available_tickets,
-         SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets
+         COUNT(*) AS total,
+         SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS disponibles,
+         SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS asignados
        FROM tickets`,
     );
 
     return res.json({
-      raffles: {
-        total: Number(raffleCounts?.total_raffles || 0),
-        active: Number(raffleCounts?.active_raffles || 0),
+      rifas: {
+        total: Number(raffleCounts?.total || 0),
       },
-      orders: {
-        total: Number(orderStats?.total_orders || 0),
-        approved: Number(orderStats?.approved_orders || 0),
-        rejected: Number(orderStats?.rejected_orders || 0),
-        approved_total: Number(orderStats?.approved_total || 0),
+      ordenes: {
+        total: Number(ordenStats?.total || 0),
+        aprobadas: Number(ordenStats?.aprobadas || 0),
+        rechazadas: Number(ordenStats?.rechazadas || 0),
+        total_aprobadas: Number(ordenStats?.total_aprobadas || 0),
       },
-      tickets: {
-        total: Number(ticketStats?.total_tickets || 0),
-        available: Number(ticketStats?.available_tickets || 0),
-        assigned: Number(ticketStats?.assigned_tickets || 0),
+      boletos: {
+        total: Number(boletoStats?.total || 0),
+        disponibles: Number(boletoStats?.disponibles || 0),
+        asignados: Number(boletoStats?.asignados || 0),
       },
     });
   } catch (err) {
