@@ -3,6 +3,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faShuffle,
   faEraser,
+  faTicket,
+  faXmark,
   faMagnifyingGlass,
   faCircleExclamation,
   faChevronLeft,
@@ -420,6 +422,52 @@ export function TicketGrid({
           </div>
         </div>
 
+        {selectedCodes.length > 0 && (
+          <div
+            className="rifto-selected-tickets"
+            role="region"
+            aria-label="Boletos seleccionados"
+          >
+            <div className="rifto-selected-tickets__header">
+              <div>
+                <h3 className="rifto-selected-tickets__title">
+                  Boletos seleccionados
+                </h3>
+                <p className="rifto-selected-tickets__subtitle">
+                  Elimina de esta lista los boletos que no quieras comprar.
+                </p>
+              </div>
+              <span className="rifto-selected-tickets__count">
+                {selectedCodes.length}
+              </span>
+            </div>
+
+            <div className="rifto-selected-tickets__list">
+              {selectedCodes.map((code) => (
+                <div key={code} className="rifto-selected-tickets__item">
+                  <span className="rifto-selected-tickets__icon">
+                    <FontAwesomeIcon icon={faTicket} />
+                  </span>
+                  <span className="rifto-selected-tickets__code">{code}</span>
+                  <button
+                    type="button"
+                    className="rifto-selected-tickets__remove"
+                    onClick={() =>
+                      onChangeSelected(
+                        selectedCodes.filter((selectedCode) => selectedCode !== code),
+                      )
+                    }
+                    aria-label={`Eliminar boleto ${code}`}
+                    title={`Eliminar boleto ${code}`}
+                  >
+                    <FontAwesomeIcon icon={faXmark} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {limitNotice && (
           <div className="alert alert--error rifto-grid-notice" role="status">
             <FontAwesomeIcon icon={faCircleExclamation} />
@@ -569,6 +617,103 @@ export function TicketGrid({
           height: 38px;
           padding: 0 12px;
           font-size: 0.85rem;
+        }
+
+        .rifto-selected-tickets {
+          margin-bottom: 16px;
+          padding: 14px 16px;
+          border: 1px solid #a7f3d0;
+          border-radius: var(--radius-md);
+          background-color: var(--accent-primary-soft);
+        }
+
+        .rifto-selected-tickets__header {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 12px;
+        }
+
+        .rifto-selected-tickets__title {
+          margin: 0;
+          font-size: 0.95rem;
+          font-weight: 800;
+          color: var(--text-primary);
+        }
+
+        .rifto-selected-tickets__subtitle {
+          margin: 2px 0 0;
+          font-size: 0.82rem;
+          color: var(--text-secondary);
+        }
+
+        .rifto-selected-tickets__count {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 30px;
+          height: 30px;
+          padding: 0 9px;
+          border-radius: var(--radius-full);
+          background-color: var(--ticket-selected-bg);
+          color: var(--ticket-selected-text);
+          font-family: var(--font-mono);
+          font-size: 0.84rem;
+          font-weight: 800;
+          flex-shrink: 0;
+        }
+
+        .rifto-selected-tickets__list {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .rifto-selected-tickets__item {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          min-height: 38px;
+          padding: 5px 7px 5px 10px;
+          border: 1px solid var(--ticket-selected-border);
+          border-radius: var(--radius-sm);
+          background-color: var(--bg-surface);
+        }
+
+        .rifto-selected-tickets__icon {
+          display: inline-flex;
+          align-items: center;
+          color: var(--accent-primary-hover);
+          font-size: 0.8rem;
+        }
+
+        .rifto-selected-tickets__code {
+          font-family: var(--font-mono);
+          font-size: 0.9rem;
+          font-weight: 800;
+          color: var(--text-primary);
+        }
+
+        .rifto-selected-tickets__remove {
+          width: 26px;
+          height: 26px;
+          padding: 0;
+          border: none;
+          border-radius: var(--radius-xs);
+          background-color: transparent;
+          color: var(--text-muted);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          transition: background-color 0.15s ease, color 0.15s ease;
+        }
+
+        .rifto-selected-tickets__remove:hover,
+        .rifto-selected-tickets__remove:focus-visible {
+          background-color: var(--danger-bg);
+          color: var(--danger-text);
+          outline: none;
         }
 
         .rifto-pagination {
