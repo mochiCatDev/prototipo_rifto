@@ -319,13 +319,6 @@ export function TicketGrid({
               {MAX_TICKETS_PER_ORDER} boletos por orden).
             </p>
           </div>
-
-          <div className="rifto-selection-badge">
-            <span>Seleccionados:</span>
-            <strong>
-              {selectedCodes.length} / {MAX_TICKETS_PER_ORDER}
-            </strong>
-          </div>
         </div>
 
         <div className="ticket-legend">
@@ -431,8 +424,11 @@ export function TicketGrid({
                   Elimina de esta lista los boletos que no quieras comprar.
                 </p>
               </div>
-              <span className="rifto-selected-tickets__count">
-                {selectedCodes.length}
+              <span
+                className="rifto-selected-tickets__count"
+                aria-label={`${selectedCodes.length} de ${MAX_TICKETS_PER_ORDER} boletos seleccionados`}
+              >
+                {selectedCodes.length} / {MAX_TICKETS_PER_ORDER}
               </span>
             </div>
 
@@ -543,22 +539,6 @@ export function TicketGrid({
           margin: 4px 0 0;
           font-size: 0.9rem;
           color: var(--text-secondary);
-        }
-
-        .rifto-selection-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 8px 14px;
-          border-radius: var(--radius-full);
-          background-color: var(--accent-primary-soft);
-          color: var(--accent-primary-hover);
-          font-size: 0.9rem;
-        }
-
-        .rifto-selection-badge strong {
-          font-family: var(--font-mono);
-          font-size: 1rem;
         }
 
         .rifto-grid-controls {
