@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -9,9 +9,10 @@ import {
   faCheck,
   faArrowUpRightFromSquare,
   faXmark,
+  faSpinner,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, riftoApi } from "../services/api";
-import type { OrderReceipt, PaymentStatus, Raffle } from "../types/rifto";
+import type { OrderReceipt, Raffle } from "../types/rifto";
 
 interface OrderCheckoutProps {
   raffle: Raffle;
@@ -19,6 +20,12 @@ interface OrderCheckoutProps {
   onRemoveCode: (code: string) => void;
   onOrderCompleted: () => Promise<void> | void;
 }
+
+const PROCESSING_STEPS = [
+  "Cargando solicitud de compra...",
+  "Verificando disponibilidad de boletos...",
+  "Registrando orden y generando comprobante...",
+];
 
 export function OrderCheckout({
   raffle,
@@ -29,14 +36,27 @@ export function OrderCheckout({
   const [buyerName, setBuyerName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("approved");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const unitPrice = Number(raffle.ticket_price || 0);
   const totalAmount = selectedCodes.length * unitPrice;
+
+  useEffect(() => {
+    if (!isSubmitting) {
+      setStepIndex(0);
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setStepIndex((prev) => (prev + 1) % PROCESSING_STEPS.length);
+    }, 900);
+
+    return () => window.clearInterval(timer);
+  }, [isSubmitting]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +70,7 @@ export function OrderCheckout({
 
     if (!buyerName.trim() || !buyerEmail.trim()) {
       setErrorMessage(
-        "Completa tu nombre y correo electrónico para emitir el comprobante.",
+        "Completa tu nombre y correo electrónico para procesar la compra.",
       );
       return;
     }
@@ -63,7 +83,6 @@ export function OrderCheckout({
         buyer_email: buyerEmail.trim(),
         buyer_phone: buyerPhone.trim() || undefined,
         ticket_codes: selectedCodes,
-        payment_status: paymentStatus,
       });
 
       setReceipt(created);
@@ -72,7 +91,9 @@ export function OrderCheckout({
       if (err instanceof ApiError) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage("No fue posible procesar la orden en este momento.");
+        setErrorMessage(
+          "No se pudo completar la compra. Revisa la selección e inténtalo nuevamente.",
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -88,6 +109,8 @@ export function OrderCheckout({
       setCopiedCode(false);
     }
   };
+
+  const isApproved = receipt?.payment_status === "approved";
 
   return (
     <section
@@ -105,8 +128,7 @@ export function OrderCheckout({
               Resumen y confirmación de orden
             </h2>
             <p className="rifto-checkout__subtitle">
-              Verifica tus boletos seleccionados y registra los datos del
-              participante.
+              Completa tus datos para enviar la solicitud y validar tus boletos.
             </p>
           </div>
         </div>
@@ -125,6 +147,7 @@ export function OrderCheckout({
                   placeholder="Ej. Valeria Mendoza"
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
+                  disabled={isSubmitting}
                   required
                 />
               </div>
@@ -140,11 +163,12 @@ export function OrderCheckout({
                   placeholder="correo@ejemplo.com"
                   value={buyerEmail}
                   onChange={(e) => setBuyerEmail(e.target.value)}
+                  disabled={isSubmitting}
                   required
                 />
               </div>
 
-              <div className="form-field">
+              <div className="form-field form-field--full">
                 <label htmlFor="buyer_phone" className="form-label">
                   Teléfono / WhatsApp
                 </label>
@@ -155,34 +179,37 @@ export function OrderCheckout({
                   placeholder="0999999999"
                   value={buyerPhone}
                   onChange={(e) => setBuyerPhone(e.target.value)}
+                  disabled={isSubmitting}
                 />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="payment_status" className="form-label">
-                  Estado de pago
-                </label>
-                <select
-                  id="payment_status"
-                  className="form-select"
-                  value={paymentStatus}
-                  onChange={(e) =>
-                    setPaymentStatus(e.target.value as PaymentStatus)
-                  }
-                >
-                  <option value="approved">Pago aprobado</option>
-                  <option value="rejected">Pago rechazado</option>
-                </select>
               </div>
             </div>
 
-            {errorMessage && (
+            {isSubmitting && (
+              <div
+                className="rifto-loading-box"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="rifto-spinner">
+                  <FontAwesomeIcon icon={faSpinner} spin />
+                </span>
+                <div className="rifto-loading-box__text">
+                  <strong>Procesando solicitud</strong>
+                  <span>{PROCESSING_STEPS[stepIndex]}</span>
+                </div>
+              </div>
+            )}
+
+            {errorMessage && !isSubmitting && (
               <div
                 className="alert alert--error rifto-checkout__alert"
                 role="alert"
               >
                 <FontAwesomeIcon icon={faCircleXmark} />
-                <span>{errorMessage}</span>
+                <div>
+                  <strong>No se pudo completar la compra:</strong>{" "}
+                  {errorMessage}
+                </div>
               </div>
             )}
 
@@ -192,7 +219,7 @@ export function OrderCheckout({
                 className="btn btn--primary"
                 disabled={isSubmitting || selectedCodes.length === 0}
               >
-                {isSubmitting ? "Procesando orden..." : "Confirmar orden"}
+                {isSubmitting ? "Cargando solicitud..." : "Solicitar boletos"}
               </button>
             </div>
           </form>
@@ -212,6 +239,7 @@ export function OrderCheckout({
                     <button
                       type="button"
                       aria-label={`Quitar boleto ${code}`}
+                      disabled={isSubmitting}
                       onClick={() => onRemoveCode(code)}
                       className="rifto-selected-chip__remove"
                     >
@@ -239,10 +267,10 @@ export function OrderCheckout({
           </aside>
         </div>
 
-        {receipt && (
+        {receipt && !isSubmitting && (
           <div
             className={`rifto-receipt-banner ${
-              receipt.payment_status === "approved"
+              isApproved
                 ? "rifto-receipt-banner--approved"
                 : "rifto-receipt-banner--rejected"
             }`}
@@ -250,23 +278,19 @@ export function OrderCheckout({
             <div className="rifto-receipt-banner__top">
               <div className="rifto-receipt-banner__status">
                 <FontAwesomeIcon
-                  icon={
-                    receipt.payment_status === "approved"
-                      ? faCircleCheck
-                      : faCircleXmark
-                  }
+                  icon={isApproved ? faCircleCheck : faCircleXmark}
                 />
                 <span>
-                  {receipt.payment_status === "approved"
-                    ? "Orden confirmada y boletos asignados"
-                    : "Orden registrada con pago rechazado"}
+                  {isApproved
+                    ? "Todo en orden: tus boletos fueron asignados correctamente"
+                    : "La solicitud no fue aprobada; los boletos no quedaron asignados"}
                 </span>
               </div>
 
               {receipt.receipt_code && (
                 <div className="rifto-receipt-code-box">
                   <span className="rifto-receipt-code-box__label">
-                    Código de comprobante:
+                    Comprobante:
                   </span>
                   <code className="rifto-receipt-code-box__value">
                     {receipt.receipt_code}
@@ -340,6 +364,34 @@ export function OrderCheckout({
           grid-template-columns: 1.35fr 1fr;
           gap: 24px;
           align-items: start;
+        }
+
+        .rifto-loading-box {
+          margin-top: 16px;
+          padding: 14px 16px;
+          border-radius: var(--radius-md);
+          background-color: var(--accent-primary-soft);
+          border: 1px solid #a7f3d0;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          color: #065f46;
+        }
+
+        .rifto-spinner {
+          font-size: 1.25rem;
+          color: var(--accent-primary-hover);
+        }
+
+        .rifto-loading-box__text {
+          display: flex;
+          flex-direction: column;
+          font-size: 0.9rem;
+        }
+
+        .rifto-loading-box__text span {
+          font-size: 0.84rem;
+          opacity: 0.9;
         }
 
         .rifto-checkout__alert {

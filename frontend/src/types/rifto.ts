@@ -29,7 +29,7 @@ export interface Raffle {
   assigned_tickets?: number;
   available_tickets?: number;
   banner_url?: string | null;
-  status?: "active" | "draft" | "finished";
+  status?: "active" | "draft" | "closed";
   draws_at?: string | null;
   prizes?: Prize[];
 }
@@ -40,8 +40,30 @@ export interface CreateOrderPayload {
   buyer_email: string;
   buyer_phone?: string;
   ticket_codes: string[];
-  payment_status: PaymentStatus;
+  payment_status?: PaymentStatus;
 }
+
+export interface AdditionalPrizeInput {
+  title: string;
+  description?: string;
+  image_url?: string;
+}
+
+export interface CreateRafflePayload {
+  title: string;
+  subtitle?: string;
+  description?: string;
+  ticket_price: number;
+  total_tickets: number;
+  banner_url?: string;
+  draws_at?: string;
+  status?: "active" | "draft" | "closed";
+  min_tickets?: number;
+  max_tickets?: number;
+  prizes?: AdditionalPrizeInput[];
+}
+
+export type UpdateRafflePayload = Partial<CreateRafflePayload>;
 
 export interface OrderReceipt {
   id?: number;

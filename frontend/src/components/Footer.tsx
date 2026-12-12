@@ -36,9 +36,6 @@ export function Footer() {
             <li>
               <Link to="/comprobante">Consultar comprobante</Link>
             </li>
-            <li>
-              <Link to="/admin">Panel administrativo</Link>
-            </li>
           </ul>
         </div>
 

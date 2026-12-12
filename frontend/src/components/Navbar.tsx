@@ -3,9 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faTicket,
   faReceipt,
-  faShieldHalved,
   faRightFromBracket,
-  faRightToBracket,
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "../context/AuthContext";
 
@@ -51,20 +49,10 @@ export function Navbar() {
             <FontAwesomeIcon icon={faReceipt} />
             <span>Comprobante</span>
           </NavLink>
-
-          <NavLink
-            to="/admin"
-            className={({ isActive }) =>
-              `rifto-nav__link ${isActive ? "rifto-nav__link--active" : ""}`
-            }
-          >
-            <FontAwesomeIcon icon={faShieldHalved} />
-            <span>Administración</span>
-          </NavLink>
         </nav>
 
         <div className="rifto-navbar__actions">
-          {isAuthenticated ? (
+          {isAuthenticated && (
             <>
               {user?.email && (
                 <span className="rifto-navbar__user">{user.email}</span>
@@ -78,11 +66,6 @@ export function Navbar() {
                 <span>Salir</span>
               </button>
             </>
-          ) : (
-            <Link to="/login" className="btn btn--dark rifto-navbar__btn">
-              <FontAwesomeIcon icon={faRightToBracket} />
-              <span>Acceso</span>
-            </Link>
           )}
         </div>
       </div>

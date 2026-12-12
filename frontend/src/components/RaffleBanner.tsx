@@ -22,9 +22,19 @@ function formatDrawDate(drawsAt?: string | null): string | null {
   });
 }
 
+const DEFAULT_RAFFLE_IMAGE = "/rifa-default.svg";
+
+function resolveBannerUrl(url?: string | null): string {
+  const clean = (url || "").trim();
+  if (!clean) return DEFAULT_RAFFLE_IMAGE;
+  if (clean.toLowerCase().startsWith("file://")) return DEFAULT_RAFFLE_IMAGE;
+  return clean;
+}
+
 export function RaffleBanner({ raffle, onJumpToGrid }: RaffleBannerProps) {
   const formattedDate = formatDrawDate(raffle.draws_at);
   const formattedPrice = Number(raffle.ticket_price || 0).toFixed(2);
+  const bannerSrc = resolveBannerUrl(raffle.banner_url);
 
   return (
     <section className="section-block" aria-label="Información del sorteo">
@@ -72,15 +82,18 @@ export function RaffleBanner({ raffle, onJumpToGrid }: RaffleBannerProps) {
           </div>
         </div>
 
-        {raffle.banner_url && (
-          <div className="rifto-banner__media">
-            <img
-              src={raffle.banner_url}
-              alt={raffle.title}
-              className="rifto-banner__img"
-            />
-          </div>
-        )}
+        <div className="rifto-banner__media">
+          <img
+            src={bannerSrc}
+            alt={raffle.title}
+            className="rifto-banner__img"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (img.src.endsWith(DEFAULT_RAFFLE_IMAGE)) return;
+              img.src = DEFAULT_RAFFLE_IMAGE;
+            }}
+          />
+        </div>
       </div>
 
       <style>{`

@@ -4,6 +4,141 @@ const { requireAuth, requireRole } = require("../middlewares/auth");
 
 const router = express.Router();
 const TICKET_REGEX = /^\d{5}$/;
+const MAX_TOTAL_TICKETS = 99999;
+const TICKET_CHUNK_SIZE = 500;
+
+function normalizeImageValue(value) {
+  if (value === undefined) return undefined;
+  const clean = String(value || "").trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  if (lower.startsWith("file://")) return null;
+  if (
+    lower.startsWith("http://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("data:image/")
+  ) {
+    return clean;
+  }
+  return null;
+}
+
+function parseAdditionalPrizes(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 3)
+    .map((item, index) => {
+      const obj = item && typeof item === "object" ? item : {};
+      return {
+        title: String(obj.title || "").trim(),
+        description: obj.description
+          ? String(obj.description).trim()
+          : null,
+        image_url: normalizeImageValue(obj.image_url) ?? null,
+        sort_order: index + 1,
+      };
+    })
+    .filter((prize) => prize.title.length > 0);
+}
+
+async function insertTicketsChunked(
+  connection,
+  raffleId,
+  fromNumber,
+  toNumber,
+) {
+  for (let start = fromNumber; start <= toNumber; start += TICKET_CHUNK_SIZE) {
+    const end = Math.min(start + TICKET_CHUNK_SIZE - 1, toNumber);
+    const placeholders = [];
+    const params = [];
+
+    for (let num = start; num <= end; num += 1) {
+      placeholders.push("(?, ?, 'available')");
+      params.push(raffleId, String(num).padStart(5, "0"));
+    }
+
+    await connection.query(
+      `INSERT INTO tickets (raffle_id, ticket_code, status) VALUES ${placeholders.join(", ")}`,
+      params,
+    );
+  }
+}
+
+async function replaceAdditionalPrizes(connection, raffleId, prizes) {
+  await connection.execute(
+    "DELETE FROM prizes WHERE raffle_id = ? AND is_main_prize = 0",
+    [raffleId],
+  );
+
+  if (!prizes.length) return;
+
+  const placeholders = prizes
+    .map(() => "(?, ?, ?, ?, 0, ?)")
+    .join(", ");
+  const params = [];
+
+  for (const prize of prizes) {
+    params.push(
+      raffleId,
+      prize.title,
+      prize.description,
+      prize.image_url,
+      prize.sort_order,
+    );
+  }
+
+  await connection.query(
+    `INSERT INTO prizes (raffle_id, title, description, image_url, is_main_prize, sort_order) VALUES ${placeholders}`,
+    params,
+  );
+}
+
+async function getRafflePayload(raffleId) {
+  const [rows] = await pool.execute(
+    `SELECT id, title, subtitle, description,
+            COALESCE(banner_url, image_url) AS banner_url,
+            image_url, ticket_price, min_tickets, max_tickets,
+            total_tickets, status, draws_at, created_at, updated_at
+     FROM raffles
+     WHERE id = ?
+     LIMIT 1`,
+    [raffleId],
+  );
+
+  const raffle = rows[0];
+  if (!raffle) return null;
+
+  const [ticketStats] = await pool.execute(
+    `SELECT
+       COUNT(*) AS total_tickets,
+       SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available_tickets,
+       SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets
+     FROM tickets
+     WHERE raffle_id = ?`,
+    [raffleId],
+  );
+
+  const [prizes] = await pool.execute(
+    `SELECT id, raffle_id, title, description, image_url,
+            is_main_prize, sort_order AS position
+     FROM prizes
+     WHERE raffle_id = ?
+     ORDER BY is_main_prize DESC, sort_order ASC, id ASC`,
+    [raffleId],
+  );
+
+  const stats = ticketStats[0] || {};
+  const storedTotal = Number(raffle.total_tickets || 0);
+  const realTotal = Number(stats.total_tickets || 0);
+
+  return {
+    ...raffle,
+    total_tickets: storedTotal > 0 ? storedTotal : realTotal,
+    assigned_tickets: Number(stats.assigned_tickets || 0),
+    available_tickets: Number(stats.available_tickets || 0),
+    prizes,
+  };
+}
 
 router.use(requireAuth, requireRole("admin"));
 
@@ -21,7 +156,7 @@ router.get("/dashboard", async (_req, res, next) => {
          COUNT(*) AS total_orders,
          SUM(CASE WHEN payment_status = 'approved' THEN 1 ELSE 0 END) AS approved_orders,
          SUM(CASE WHEN payment_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_orders,
-         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS approved_demo_total
+         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS approved_total
        FROM orders`,
     );
 
@@ -42,7 +177,7 @@ router.get("/dashboard", async (_req, res, next) => {
         total: Number(orderStats?.total_orders || 0),
         approved: Number(orderStats?.approved_orders || 0),
         rejected: Number(orderStats?.rejected_orders || 0),
-        approved_demo_total: Number(orderStats?.approved_demo_total || 0),
+        approved_total: Number(orderStats?.approved_total || 0),
       },
       tickets: {
         total: Number(ticketStats?.total_tickets || 0),
@@ -55,21 +190,101 @@ router.get("/dashboard", async (_req, res, next) => {
   }
 });
 
+router.get("/raffles", async (_req, res, next) => {
+  try {
+    const [raffles] = await pool.execute(
+      `SELECT r.id, r.title, r.subtitle, r.description,
+              COALESCE(r.banner_url, r.image_url) AS banner_url,
+              r.image_url, r.ticket_price, r.min_tickets, r.max_tickets,
+              r.total_tickets, r.status, r.draws_at, r.created_at,
+              COUNT(t.id) AS generated_tickets,
+              SUM(CASE WHEN t.status = 'available' THEN 1 ELSE 0 END) AS available_tickets,
+              SUM(CASE WHEN t.status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets
+       FROM raffles r
+       LEFT JOIN tickets t ON t.raffle_id = r.id
+       GROUP BY r.id
+       ORDER BY r.id DESC`,
+    );
+
+    if (!raffles.length) {
+      return res.json([]);
+    }
+
+    const ids = raffles.map((raffle) => raffle.id);
+    const placeholders = ids.map(() => "?").join(", ");
+    const [prizes] = await pool.execute(
+      `SELECT id, raffle_id, title, description, image_url,
+              is_main_prize, sort_order AS position
+       FROM prizes
+       WHERE raffle_id IN (${placeholders})
+       ORDER BY raffle_id ASC, is_main_prize DESC, sort_order ASC, id ASC`,
+      ids,
+    );
+
+    const prizesByRaffle = new Map();
+    for (const prize of prizes) {
+      const list = prizesByRaffle.get(prize.raffle_id) || [];
+      list.push(prize);
+      prizesByRaffle.set(prize.raffle_id, list);
+    }
+
+    return res.json(
+      raffles.map((raffle) => {
+        const generated = Number(raffle.generated_tickets || 0);
+        const storedTotal = Number(raffle.total_tickets || 0);
+        return {
+          ...raffle,
+          total_tickets: storedTotal > 0 ? storedTotal : generated,
+          assigned_tickets: Number(raffle.assigned_tickets || 0),
+          available_tickets: Number(raffle.available_tickets || 0),
+          prizes: prizesByRaffle.get(raffle.id) || [],
+        };
+      }),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/raffles/:id", async (req, res, next) => {
+  try {
+    const raffleId = Number(req.params.id);
+    if (!Number.isInteger(raffleId) || raffleId <= 0) {
+      return res.status(400).json({ error: "ID de sorteo inválido" });
+    }
+
+    const raffle = await getRafflePayload(raffleId);
+    if (!raffle) {
+      return res.status(404).json({ error: "Sorteo no encontrado" });
+    }
+
+    return res.json(raffle);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/raffles", async (req, res, next) => {
+  let connection;
   try {
     const title = String(req.body.title || "").trim();
+    const subtitle = req.body.subtitle
+      ? String(req.body.subtitle).trim()
+      : null;
     const description = req.body.description
       ? String(req.body.description).trim()
       : null;
-    const imageUrl = req.body.image_url
-      ? String(req.body.image_url).trim()
-      : null;
+    const bannerUrl =
+      normalizeImageValue(req.body.banner_url ?? req.body.image_url) ?? null;
     const ticketPrice = Number(req.body.ticket_price ?? 1);
     const minTickets = Number(req.body.min_tickets ?? 1);
     const maxTickets = Number(req.body.max_tickets ?? 10);
+    const totalTickets = Number(req.body.total_tickets ?? 100);
+    const drawsAt = req.body.draws_at ? String(req.body.draws_at).trim() : null;
     const status = ["draft", "active", "closed"].includes(req.body.status)
       ? req.body.status
       : "active";
+    const prizes = parseAdditionalPrizes(req.body.prizes);
 
     if (!title) {
       return res
@@ -77,7 +292,7 @@ router.post("/raffles", async (req, res, next) => {
         .json({ error: "El título del sorteo es obligatorio" });
     }
 
-    if (Number.isNaN(ticketPrice) || ticketPrice < 0) {
+    if (Number.isNaN(ticketPrice) || ticketPrice <= 0) {
       return res.status(400).json({ error: "Precio por boleto inválido" });
     }
 
@@ -92,35 +307,64 @@ router.post("/raffles", async (req, res, next) => {
       });
     }
 
-    const [result] = await pool.execute(
+    if (
+      !Number.isInteger(totalTickets) ||
+      totalTickets < 1 ||
+      totalTickets > MAX_TOTAL_TICKETS
+    ) {
+      return res.status(400).json({
+        error: `La cantidad total de boletos debe ser un entero entre 1 y ${MAX_TOTAL_TICKETS}`,
+      });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [result] = await connection.execute(
       `INSERT INTO raffles
-         (title, description, image_url, ticket_price, min_tickets, max_tickets, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (title, subtitle, description, banner_url, image_url, ticket_price,
+          min_tickets, max_tickets, total_tickets, status, draws_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         title,
+        subtitle,
         description,
-        imageUrl,
+        bannerUrl,
+        bannerUrl,
         ticketPrice,
         minTickets,
         maxTickets,
+        totalTickets,
         status,
+        drawsAt,
       ],
     );
 
-    const [created] = await pool.execute(
-      `SELECT id, title, description, image_url, ticket_price, min_tickets, max_tickets, status, created_at
-       FROM raffles
-       WHERE id = ?`,
-      [result.insertId],
-    );
+    const raffleId = result.insertId;
 
-    return res.status(201).json(created[0]);
+    await replaceAdditionalPrizes(connection, raffleId, prizes);
+    await insertTicketsChunked(connection, raffleId, 1, totalTickets);
+
+    await connection.commit();
+
+    const created = await getRafflePayload(raffleId);
+    return res.status(201).json(created);
   } catch (err) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+        // La transacción ya pudo haber sido revertida
+      }
+    }
     next(err);
+  } finally {
+    if (connection) connection.release();
   }
 });
 
 router.patch("/raffles/:id", async (req, res, next) => {
+  let connection;
   try {
     const raffleId = Number(req.params.id);
     if (!Number.isInteger(raffleId) || raffleId <= 0) {
@@ -136,22 +380,32 @@ router.patch("/raffles/:id", async (req, res, next) => {
       return res.status(404).json({ error: "Sorteo no encontrado" });
     }
 
+    const [countRows] = await pool.execute(
+      "SELECT COUNT(*) AS total FROM tickets WHERE raffle_id = ?",
+      [raffleId],
+    );
+    const generatedTickets = Number(countRows[0]?.total || 0);
+
     const title =
       req.body.title !== undefined
         ? String(req.body.title).trim()
         : current.title;
+    const subtitle =
+      req.body.subtitle !== undefined
+        ? req.body.subtitle
+          ? String(req.body.subtitle).trim()
+          : null
+        : current.subtitle;
     const description =
       req.body.description !== undefined
         ? req.body.description
           ? String(req.body.description).trim()
           : null
         : current.description;
-    const imageUrl =
-      req.body.image_url !== undefined
-        ? req.body.image_url
-          ? String(req.body.image_url).trim()
-          : null
-        : current.image_url;
+    const bannerUrl =
+      req.body.banner_url !== undefined || req.body.image_url !== undefined
+        ? normalizeImageValue(req.body.banner_url ?? req.body.image_url)
+        : current.banner_url ?? current.image_url;
     const ticketPrice =
       req.body.ticket_price !== undefined
         ? Number(req.body.ticket_price)
@@ -164,14 +418,32 @@ router.patch("/raffles/:id", async (req, res, next) => {
       req.body.max_tickets !== undefined
         ? Number(req.body.max_tickets)
         : Number(current.max_tickets);
+    const currentTotal = Number(current.total_tickets || generatedTickets);
+    const requestedTotal =
+      req.body.total_tickets !== undefined
+        ? Number(req.body.total_tickets)
+        : currentTotal;
     const status =
       req.body.status !== undefined
         ? ["draft", "active", "closed"].includes(req.body.status)
           ? req.body.status
           : null
         : current.status;
+    const drawsAt =
+      req.body.draws_at !== undefined
+        ? req.body.draws_at
+          ? String(req.body.draws_at).trim()
+          : null
+        : current.draws_at;
+    const prizes =
+      req.body.prizes !== undefined ? parseAdditionalPrizes(req.body.prizes) : null;
 
-    if (!title || !status || Number.isNaN(ticketPrice) || ticketPrice < 0) {
+    if (
+      !title ||
+      !status ||
+      Number.isNaN(ticketPrice) ||
+      ticketPrice <= 0
+    ) {
       return res
         .status(400)
         .json({ error: "Datos de actualización inválidos" });
@@ -186,33 +458,76 @@ router.patch("/raffles/:id", async (req, res, next) => {
       return res.status(400).json({ error: "Límites de boletos inválidos" });
     }
 
-    await pool.execute(
+    if (
+      !Number.isInteger(requestedTotal) ||
+      requestedTotal < 1 ||
+      requestedTotal > MAX_TOTAL_TICKETS
+    ) {
+      return res.status(400).json({
+        error: `La cantidad total de boletos debe ser un entero entre 1 y ${MAX_TOTAL_TICKETS}`,
+      });
+    }
+
+    if (requestedTotal < generatedTickets) {
+      return res.status(400).json({
+        error:
+          "No se puede reducir la cantidad de boletos por debajo de los ya generados",
+      });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    await connection.execute(
       `UPDATE raffles
-       SET title = ?, description = ?, image_url = ?, ticket_price = ?,
-           min_tickets = ?, max_tickets = ?, status = ?
+       SET title = ?, subtitle = ?, description = ?, banner_url = ?, image_url = ?,
+           ticket_price = ?, min_tickets = ?, max_tickets = ?,
+           total_tickets = ?, status = ?, draws_at = ?
        WHERE id = ?`,
       [
         title,
+        subtitle,
         description,
-        imageUrl,
+        bannerUrl,
+        bannerUrl,
         ticketPrice,
         minTickets,
         maxTickets,
+        requestedTotal,
         status,
+        drawsAt,
         raffleId,
       ],
     );
 
-    const [updated] = await pool.execute(
-      `SELECT id, title, description, image_url, ticket_price, min_tickets, max_tickets, status, updated_at
-       FROM raffles
-       WHERE id = ?`,
-      [raffleId],
-    );
+    if (prizes) {
+      await replaceAdditionalPrizes(connection, raffleId, prizes);
+    }
 
-    return res.json(updated[0]);
+    if (requestedTotal > generatedTickets) {
+      await insertTicketsChunked(
+        connection,
+        raffleId,
+        generatedTickets + 1,
+        requestedTotal,
+      );
+    }
+
+    await connection.commit();
+
+    const updated = await getRafflePayload(raffleId);
+    return res.json(updated);
   } catch (err) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+        // La transacción ya pudo haber sido revertida
+      }
+    }
     next(err);
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -223,6 +538,7 @@ router.post("/raffles/:id/prizes", async (req, res, next) => {
     const description = req.body.description
       ? String(req.body.description).trim()
       : null;
+    const imageUrl = normalizeImageValue(req.body.image_url);
     const isMainPrize = req.body.is_main_prize ? 1 : 0;
     const sortOrder = Number(req.body.sort_order ?? 1);
 
@@ -245,19 +561,21 @@ router.post("/raffles/:id/prizes", async (req, res, next) => {
     }
 
     const [result] = await pool.execute(
-      `INSERT INTO prizes (raffle_id, title, description, is_main_prize, sort_order)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO prizes (raffle_id, title, description, image_url, is_main_prize, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
         raffleId,
         title,
         description,
+        imageUrl,
         isMainPrize,
         Number.isInteger(sortOrder) ? sortOrder : 1,
       ],
     );
 
     const [created] = await pool.execute(
-      `SELECT id, raffle_id, title, description, is_main_prize, sort_order, created_at
+      `SELECT id, raffle_id, title, description, image_url,
+              is_main_prize, sort_order, created_at
        FROM prizes
        WHERE id = ?`,
       [result.insertId],

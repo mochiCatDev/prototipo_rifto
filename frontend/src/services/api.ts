@@ -1,11 +1,13 @@
 import type {
   AdminDashboardStats,
   CreateOrderPayload,
+  CreateRafflePayload,
   LoginResponse,
   OrderReceipt,
   Raffle,
   Ticket,
   TicketStatus,
+  UpdateRafflePayload,
 } from "../types/rifto";
 
 const API_BASE_URL = (
@@ -230,9 +232,56 @@ export const riftoApi = {
   async createOrder(payload: CreateOrderPayload): Promise<OrderReceipt> {
     const data = await request<unknown>("/orders", {
       method: "POST",
-      body: payload,
+      body: {
+        ...payload,
+        payment_status: payload.payment_status ?? "approved",
+      },
     });
     return normalizeOrderReceipt(data);
+  },
+
+  async createRaffle(
+    payload: CreateRafflePayload,
+    token: string,
+  ): Promise<Raffle> {
+    const data = await request<unknown>("/admin/raffles", {
+      method: "POST",
+      body: payload,
+      token,
+    });
+    return normalizeRaffle(data);
+  },
+
+  async updateRaffle(
+    raffleId: number,
+    payload: UpdateRafflePayload,
+    token: string,
+  ): Promise<Raffle> {
+    const data = await request<unknown>(`/admin/raffles/${raffleId}`, {
+      method: "PATCH",
+      body: payload,
+      token,
+    });
+    return normalizeRaffle(data);
+  },
+
+  async getAdminRaffles(token: string): Promise<Raffle[]> {
+    const data = await request<unknown>("/admin/raffles", { token });
+    const list = Array.isArray(data)
+      ? data
+      : data &&
+          typeof data === "object" &&
+          Array.isArray((data as Record<string, unknown>).raffles)
+        ? ((data as Record<string, unknown>).raffles as unknown[])
+        : [];
+    return list.map((item) => normalizeRaffle(item));
+  },
+
+  async getAdminRaffle(raffleId: number, token: string): Promise<Raffle> {
+    const data = await request<unknown>(`/admin/raffles/${raffleId}`, {
+      token,
+    });
+    return normalizeRaffle(data);
   },
 
   async getOrderByReceiptCode(receiptCode: string): Promise<OrderReceipt> {

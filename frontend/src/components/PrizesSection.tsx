@@ -1,9 +1,25 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faTrophy, faAward } from "@fortawesome/free-solid-svg-icons";
+import { faTrophy } from "@fortawesome/free-solid-svg-icons";
 import type { Prize } from "../types/rifto";
 
 interface PrizesSectionProps {
   prizes: Prize[];
+}
+
+const DEFAULT_PRIZE_IMAGE = "/rifa-default.svg";
+
+function resolvePrizeImage(url?: string | null): string {
+  const clean = (url || "").trim();
+  if (!clean) return DEFAULT_PRIZE_IMAGE;
+  if (clean.toLowerCase().startsWith("file://")) return DEFAULT_PRIZE_IMAGE;
+  if (
+    clean.startsWith("http://") ||
+    clean.startsWith("https://") ||
+    clean.startsWith("data:image/")
+  ) {
+    return clean;
+  }
+  return DEFAULT_PRIZE_IMAGE;
 }
 
 export function PrizesSection({ prizes }: PrizesSectionProps) {
@@ -19,7 +35,7 @@ export function PrizesSection({ prizes }: PrizesSectionProps) {
             <FontAwesomeIcon icon={faTrophy} />
           </span>
           <div>
-            <h2 className="rifto-prizes__title">Premios oficiales</h2>
+            <h2 className="rifto-prizes__title">Premios adicionales</h2>
             <p className="rifto-prizes__subtitle">
               Conoce los premios habilitados para esta edición.
             </p>
@@ -27,32 +43,33 @@ export function PrizesSection({ prizes }: PrizesSectionProps) {
         </div>
 
         <div className="rifto-prizes__grid">
-          {prizes.map((prize, index) => (
-            <article key={prize.id} className="rifto-prize-card">
-              {prize.image_url ? (
+          {prizes.map((prize, index) => {
+            const imageSrc = resolvePrizeImage(prize.image_url);
+            const position = prize.position ?? index + 1;
+            return (
+              <article key={prize.id ?? `${prize.title}-${index}`} className="rifto-prize-card">
                 <img
-                  src={prize.image_url}
+                  src={imageSrc}
                   alt={prize.title}
                   className="rifto-prize-card__img"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (img.src.endsWith(DEFAULT_PRIZE_IMAGE)) return;
+                    img.src = DEFAULT_PRIZE_IMAGE;
+                  }}
                 />
-              ) : (
-                <div className="rifto-prize-card__badge">
-                  <FontAwesomeIcon icon={faAward} />
-                  <span>Premio #{prize.position ?? index + 1}</span>
+                <div className="rifto-prize-card__body">
+                  <span className="rifto-prize-card__pos">
+                    Premio {position}
+                  </span>
+                  <h3 className="rifto-prize-card__title">{prize.title}</h3>
+                  {prize.description && (
+                    <p className="rifto-prize-card__desc">{prize.description}</p>
+                  )}
                 </div>
-              )}
-
-              <div className="rifto-prize-card__body">
-                <span className="rifto-prize-card__pos">
-                  Lugar #{prize.position ?? index + 1}
-                </span>
-                <h3 className="rifto-prize-card__title">{prize.title}</h3>
-                {prize.description && (
-                  <p className="rifto-prize-card__desc">{prize.description}</p>
-                )}
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       </div>
 
@@ -109,19 +126,6 @@ export function PrizesSection({ prizes }: PrizesSectionProps) {
           width: 100%;
           height: 150px;
           object-fit: cover;
-        }
-
-        .rifto-prize-card__badge {
-          height: 110px;
-          background: linear-gradient(135deg, var(--bg-dark) 0%, var(--bg-dark-elevated) 100%);
-          color: var(--accent-mint);
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          font-weight: 700;
-          font-size: 0.95rem;
         }
 
         .rifto-prize-card__body {

@@ -44,9 +44,9 @@ export function LoginPage() {
           <span className="rifto-login-card__icon">
             <FontAwesomeIcon icon={faLock} />
           </span>
-          <h1 className="rifto-login-card__title">Acceso administrativo</h1>
+          <h1 className="rifto-login-card__title">Iniciar sesión</h1>
           <p className="rifto-login-card__subtitle">
-            Ingresa con tu cuenta de administración para gestionar el sorteo.
+            Ingresa con tu cuenta para continuar.
           </p>
         </div>
 
@@ -59,7 +59,7 @@ export function LoginPage() {
               id="admin_email"
               type="email"
               className="form-input"
-              placeholder="admin@rifto.com"
+              placeholder="correo@ejemplo.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required

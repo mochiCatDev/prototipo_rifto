@@ -5,16 +5,174 @@ import {
   faEraser,
   faMagnifyingGlass,
   faCircleExclamation,
+  faChevronLeft,
+  faChevronRight,
+  faAnglesLeft,
+  faAnglesRight,
 } from "@fortawesome/free-solid-svg-icons";
 import type { Ticket } from "../types/rifto";
 
 export const MAX_TICKETS_PER_ORDER = 10;
+const TICKETS_PER_PAGE = 100;
 
 interface TicketGridProps {
   tickets: Ticket[];
   selectedCodes: string[];
   onChangeSelected: (nextCodes: string[]) => void;
   isLoading?: boolean;
+}
+
+interface PaginationBarProps {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  firstCode: string;
+  lastCode: string;
+  disabled?: boolean;
+  onPageChange: (page: number) => void;
+}
+
+function pickRandomCodes(candidates: string[], count: number): string[] {
+  const shuffled = [...candidates];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, count);
+}
+
+function buildPageWindow(page: number, totalPages: number): number[] {
+  const windowSize = 5;
+  const end = Math.min(
+    totalPages,
+    Math.max(1, page - Math.floor(windowSize / 2)) + windowSize - 1,
+  );
+  const start = Math.max(1, end - windowSize + 1);
+
+  const pages: number[] = [];
+  for (let current = start; current <= end; current += 1) {
+    pages.push(current);
+  }
+  return pages;
+}
+
+function PaginationBar({
+  page,
+  totalPages,
+  totalItems,
+  firstCode,
+  lastCode,
+  disabled = false,
+  onPageChange,
+}: PaginationBarProps) {
+  const pages = buildPageWindow(page, totalPages);
+  const firstPageInWindow = pages[0] ?? 1;
+  const lastPageInWindow = pages[pages.length - 1] ?? totalPages;
+
+  return (
+    <div className="rifto-pagination" aria-label="Paginación de boletos">
+      <div className="rifto-pagination__summary">
+        <span>
+          Mostrando <strong>{firstCode}</strong>–<strong>{lastCode}</strong> de{" "}
+          <strong>{totalItems}</strong> boletos
+        </span>
+        <span className="rifto-pagination__page">
+          Página {page} de {totalPages}
+        </span>
+      </div>
+
+      <div className="rifto-pagination__controls">
+        <button
+          type="button"
+          className="rifto-pagination__btn"
+          onClick={() => onPageChange(1)}
+          disabled={disabled || page <= 1}
+          aria-label="Primera página"
+          title="Primera página"
+        >
+          <FontAwesomeIcon icon={faAnglesLeft} />
+        </button>
+        <button
+          type="button"
+          className="rifto-pagination__btn"
+          onClick={() => onPageChange(page - 1)}
+          disabled={disabled || page <= 1}
+          aria-label="Página anterior"
+          title="Página anterior"
+        >
+          <FontAwesomeIcon icon={faChevronLeft} />
+        </button>
+
+        {firstPageInWindow > 1 && (
+          <>
+            <button
+              type="button"
+              className="rifto-pagination__btn"
+              onClick={() => onPageChange(1)}
+              disabled={disabled}
+            >
+              1
+            </button>
+            {firstPageInWindow > 2 && (
+              <span className="rifto-pagination__ellipsis">…</span>
+            )}
+          </>
+        )}
+
+        {pages.map((pageNumber) => (
+          <button
+            key={pageNumber}
+            type="button"
+            className={`rifto-pagination__btn ${
+              pageNumber === page ? "rifto-pagination__btn--active" : ""
+            }`}
+            onClick={() => onPageChange(pageNumber)}
+            disabled={disabled}
+            aria-current={pageNumber === page ? "page" : undefined}
+          >
+            {pageNumber}
+          </button>
+        ))}
+
+        {lastPageInWindow < totalPages && (
+          <>
+            {lastPageInWindow < totalPages - 1 && (
+              <span className="rifto-pagination__ellipsis">…</span>
+            )}
+            <button
+              type="button"
+              className="rifto-pagination__btn"
+              onClick={() => onPageChange(totalPages)}
+              disabled={disabled}
+            >
+              {totalPages}
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="rifto-pagination__btn"
+          onClick={() => onPageChange(page + 1)}
+          disabled={disabled || page >= totalPages}
+          aria-label="Página siguiente"
+          title="Página siguiente"
+        >
+          <FontAwesomeIcon icon={faChevronRight} />
+        </button>
+        <button
+          type="button"
+          className="rifto-pagination__btn"
+          onClick={() => onPageChange(totalPages)}
+          disabled={disabled || page >= totalPages}
+          aria-label="Última página"
+          title="Última página"
+        >
+          <FontAwesomeIcon icon={faAnglesRight} />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function TicketGrid({
@@ -27,6 +185,7 @@ export function TicketGrid({
   const [filterMode, setFilterMode] = useState<
     "all" | "available" | "assigned"
   >("all");
+  const [currentPage, setCurrentPage] = useState(1);
   const [limitNotice, setLimitNotice] = useState<string | null>(null);
 
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
@@ -54,6 +213,40 @@ export function TicketGrid({
       return true;
     });
   }, [tickets, searchQuery, filterMode]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredTickets.length / TICKETS_PER_PAGE),
+  );
+  const safePage = Math.min(Math.max(currentPage, 1), totalPages);
+  const pageStartIndex = (safePage - 1) * TICKETS_PER_PAGE;
+  const pageTickets = filteredTickets.slice(
+    pageStartIndex,
+    pageStartIndex + TICKETS_PER_PAGE,
+  );
+  const firstCode = pageTickets[0]?.ticket_code ?? "—";
+  const lastCode = pageTickets[pageTickets.length - 1]?.ticket_code ?? "—";
+  const showPagination = !isLoading && totalPages > 1;
+
+  const handlePageChange = (nextPage: number) => {
+    const targetPage = Math.min(Math.max(nextPage, 1), totalPages);
+    setCurrentPage(targetPage);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("ticket-grid-page")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleFilterChange = (nextFilter: "all" | "available" | "assigned") => {
+    setFilterMode(nextFilter);
+    setCurrentPage(1);
+  };
 
   const handleToggleTicket = (ticket: Ticket) => {
     if (ticket.status === "assigned") return;
@@ -96,14 +289,8 @@ export function TicketGrid({
       return;
     }
 
-    const shuffled = [...candidates];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    const actualToAdd = Math.min(countToAdd, remainingSlots, shuffled.length);
-    const picked = shuffled.slice(0, actualToAdd);
+    const actualToAdd = Math.min(countToAdd, remainingSlots, candidates.length);
+    const picked = pickRandomCodes(candidates, actualToAdd);
 
     if (actualToAdd < countToAdd) {
       setLimitNotice(
@@ -171,7 +358,7 @@ export function TicketGrid({
               className="form-input rifto-search-box__input"
               placeholder="Buscar número de 5 dígitos..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               aria-label="Buscar número de boleto"
             />
           </div>
@@ -184,21 +371,21 @@ export function TicketGrid({
             <button
               type="button"
               className={`btn ${filterMode === "all" ? "btn--dark" : "btn--ghost"}`}
-              onClick={() => setFilterMode("all")}
+              onClick={() => handleFilterChange("all")}
             >
               Todos
             </button>
             <button
               type="button"
               className={`btn ${filterMode === "available" ? "btn--dark" : "btn--ghost"}`}
-              onClick={() => setFilterMode("available")}
+              onClick={() => handleFilterChange("available")}
             >
               Disponibles
             </button>
             <button
               type="button"
               className={`btn ${filterMode === "assigned" ? "btn--dark" : "btn--ghost"}`}
-              onClick={() => setFilterMode("assigned")}
+              onClick={() => handleFilterChange("assigned")}
             >
               Asignados
             </button>
@@ -240,6 +427,18 @@ export function TicketGrid({
           </div>
         )}
 
+        {showPagination && (
+          <PaginationBar
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filteredTickets.length}
+            firstCode={firstCode}
+            lastCode={lastCode}
+            disabled={isLoading}
+            onPageChange={handlePageChange}
+          />
+        )}
+
         {isLoading ? (
           <div className="rifto-grid-empty">Cargando boletos del sorteo...</div>
         ) : filteredTickets.length === 0 ? (
@@ -247,31 +446,45 @@ export function TicketGrid({
             No se encontraron boletos con ese criterio de búsqueda.
           </div>
         ) : (
-          <div className="ticket-grid">
-            {filteredTickets.map((ticket) => {
-              const isSelected = selectedSet.has(ticket.ticket_code);
-              const isAssigned = ticket.status === "assigned";
+          <>
+            <div id="ticket-grid-page" className="ticket-grid">
+              {pageTickets.map((ticket) => {
+                const isSelected = selectedSet.has(ticket.ticket_code);
+                const isAssigned = ticket.status === "assigned";
 
-              const stateClass = isAssigned
-                ? "ticket-btn--assigned"
-                : isSelected
-                  ? "ticket-btn--selected"
-                  : "ticket-btn--available";
+                const stateClass = isAssigned
+                  ? "ticket-btn--assigned"
+                  : isSelected
+                    ? "ticket-btn--selected"
+                    : "ticket-btn--available";
 
-              return (
-                <button
-                  key={`${ticket.raffle_id}-${ticket.ticket_code}`}
-                  type="button"
-                  disabled={isAssigned}
-                  aria-pressed={isSelected}
-                  onClick={() => handleToggleTicket(ticket)}
-                  className={`ticket-btn ${stateClass}`}
-                >
-                  {ticket.ticket_code}
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={`${ticket.raffle_id}-${ticket.ticket_code}`}
+                    type="button"
+                    disabled={isAssigned}
+                    aria-pressed={isSelected}
+                    onClick={() => handleToggleTicket(ticket)}
+                    className={`ticket-btn ${stateClass}`}
+                  >
+                    {ticket.ticket_code}
+                  </button>
+                );
+              })}
+            </div>
+
+            {showPagination && (
+              <PaginationBar
+                page={safePage}
+                totalPages={totalPages}
+                totalItems={filteredTickets.length}
+                firstCode={firstCode}
+                lastCode={lastCode}
+                disabled={isLoading}
+                onPageChange={handlePageChange}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -356,6 +569,92 @@ export function TicketGrid({
           height: 38px;
           padding: 0 12px;
           font-size: 0.85rem;
+        }
+
+        .rifto-pagination {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 12px 14px;
+          margin: 0 0 16px;
+          border: 1px solid var(--border-light);
+          border-radius: var(--radius-md);
+          background-color: var(--bg-subtle);
+        }
+
+        .rifto-pagination__summary {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 10px;
+          font-size: 0.86rem;
+          color: var(--text-secondary);
+        }
+
+        .rifto-pagination__summary strong {
+          color: var(--text-primary);
+          font-family: var(--font-mono);
+        }
+
+        .rifto-pagination__page {
+          padding-left: 10px;
+          border-left: 1px solid var(--border-light);
+          font-size: 0.8rem;
+          color: var(--text-muted);
+        }
+
+        .rifto-pagination__controls {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+        }
+
+        .rifto-pagination__btn {
+          min-width: 34px;
+          height: 34px;
+          padding: 0 10px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--border-light);
+          background-color: var(--bg-surface);
+          color: var(--text-primary);
+          font-size: 0.84rem;
+          font-weight: 600;
+          cursor: pointer;
+          transition: border-color 0.15s ease, color 0.15s ease,
+            background-color 0.15s ease;
+        }
+
+        .rifto-pagination__btn:hover:not(:disabled) {
+          border-color: var(--accent-primary);
+          color: var(--accent-primary-hover);
+        }
+
+        .rifto-pagination__btn--active {
+          background-color: var(--accent-primary);
+          border-color: var(--accent-primary);
+          color: #ffffff;
+        }
+
+        .rifto-pagination__btn--active:hover:not(:disabled) {
+          color: #ffffff;
+        }
+
+        .rifto-pagination__btn:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+        }
+
+        .rifto-pagination__ellipsis {
+          padding: 0 2px;
+          color: var(--text-muted);
+          font-size: 0.84rem;
+        }
+
+        .ticket-grid + .rifto-pagination {
+          margin-top: 16px;
         }
 
         .rifto-grid-notice {
