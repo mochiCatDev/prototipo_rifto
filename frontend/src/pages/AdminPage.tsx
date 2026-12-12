@@ -185,7 +185,7 @@ export function AdminPage() {
   const [drawsAt, setDrawsAt] = useState("");
   const [raffleStatus, setRaffleStatus] = useState<
     "active" | "draft" | "closed"
-  >("active");
+  >("draft");
   const [bannerUrl, setBannerUrl] = useState("");
   const [additionalPrizes, setAdditionalPrizes] =
     useState<PrizeFormState[]>(createEmptyPrizes());
@@ -297,7 +297,7 @@ export function AdminPage() {
     setTicketPrice("5.00");
     setTotalTickets("100");
     setDrawsAt("");
-    setRaffleStatus("active");
+    setRaffleStatus("draft");
     setBannerUrl("");
     setAdditionalPrizes(createEmptyPrizes());
   };
@@ -431,7 +431,7 @@ export function AdminPage() {
         type: "success",
         text: `El estado de la rifa "${updated.title}" cambió a ${RAFFLE_STATUS_LABELS[status].toLowerCase()}.`,
       });
-      await refreshAdminOverview();
+      await Promise.all([loadAdminRaffles(), refreshAdminOverview()]);
     } catch (err) {
       setManagementFeedback({
         type: "error",
@@ -566,7 +566,7 @@ export function AdminPage() {
         const created = await riftoApi.createRaffle(payload, token);
         setRaffleFeedback({
           type: "success",
-          text: `Rifa "${created.title}" creada con ${created.total_tickets} boletos.`,
+          text: `Rifa "${created.title}" creada con ${created.total_tickets} boletos${created.status === "active" ? " y publicada como rifa activa" : ""}.`,
         });
         resetForm();
       } else {
@@ -580,7 +580,9 @@ export function AdminPage() {
           text:
             updated.status === "closed"
               ? `Rifa "${updated.title}" cerrada correctamente.`
-              : `Rifa "${updated.title}" actualizada correctamente.`,
+              : updated.status === "active"
+                ? `Rifa "${updated.title}" actualizada y publicada como rifa activa.`
+                : `Rifa "${updated.title}" actualizada correctamente.`,
         });
       }
 
@@ -601,6 +603,11 @@ export function AdminPage() {
       setIsSubmittingRaffle(false);
     }
   };
+
+  const activeRaffle = raffles.find((raffle) => raffle.status === "active");
+  const hasActiveRaffle = Boolean(activeRaffle);
+  const isSelectedRaffleActive =
+    mode === "edit" && Number(selectedRaffleId) === activeRaffle?.id;
 
   const statEntries = Object.entries(stats ?? {})
     .flatMap(([group, value]) => {
@@ -830,10 +837,20 @@ export function AdminPage() {
               }
               disabled={isSubmittingRaffle}
             >
-              <option value="active">Activa</option>
+              <option value="active">
+                Activa{hasActiveRaffle && !isSelectedRaffleActive
+                  ? " (ya hay una activa)"
+                  : ""}
+              </option>
               <option value="draft">Borrador</option>
               <option value="closed">Cerrada</option>
             </select>
+            {hasActiveRaffle && !isSelectedRaffleActive && (
+              <p className="rifto-admin__field-hint">
+                Para activar esta rifa, primero cambia la rifa activa
+                “{activeRaffle?.title}” a Borrador o Cerrada.
+              </p>
+            )}
           </div>
 
           <div className="form-field form-field--full">
@@ -1204,7 +1221,14 @@ export function AdminPage() {
                                 isDeletingRaffle
                               }
                             >
-                              <option value="active">Activa</option>
+                              <option
+                                value="active"
+                                disabled={
+                                  hasActiveRaffle && activeRaffle?.id !== raffle.id
+                                }
+                              >
+                                Activa
+                              </option>
                               <option value="draft">Borrador</option>
                               <option value="closed">Cerrada</option>
                             </select>
@@ -1777,6 +1801,13 @@ export function AdminPage() {
 
         .rifto-upload-btn {
           white-space: nowrap;
+        }
+
+        .rifto-admin__field-hint {
+          margin-top: 6px;
+          color: var(--text-secondary);
+          font-size: 0.82rem;
+          line-height: 1.4;
         }
 
         .rifto-image-preview {

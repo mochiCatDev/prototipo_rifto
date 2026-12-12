@@ -93,6 +93,28 @@ async function replaceAdditionalPrizes(connection, raffleId, prizes) {
   );
 }
 
+async function findActiveRaffle(connection, excludedRaffleId = null) {
+  const params = [];
+  let whereSql = "status = 'active'";
+
+  if (excludedRaffleId !== null) {
+    whereSql += " AND id <> ?";
+    params.push(excludedRaffleId);
+  }
+
+  const [rows] = await connection.execute(
+    `SELECT id, title
+     FROM raffles
+     WHERE ${whereSql}
+     ORDER BY id DESC
+     LIMIT 1
+     FOR UPDATE`,
+    params,
+  );
+
+  return rows[0] || null;
+}
+
 async function getRafflePayload(raffleId) {
   const [rows] = await pool.execute(
     `SELECT id, title, subtitle, description,
@@ -367,15 +389,23 @@ router.post("/raffles", async (req, res, next) => {
     const maxTickets = Number(req.body.max_tickets ?? 10);
     const totalTickets = Number(req.body.total_tickets ?? 100);
     const drawsAt = req.body.draws_at ? String(req.body.draws_at).trim() : null;
-    const status = ["draft", "active", "closed"].includes(req.body.status)
+    const requestedStatus = ["draft", "active", "closed"].includes(
+      req.body.status,
+    )
       ? req.body.status
-      : "active";
+      : null;
     const prizes = parseAdditionalPrizes(req.body.prizes);
 
     if (!title) {
       return res
         .status(400)
         .json({ error: "El título del sorteo es obligatorio" });
+    }
+
+    if (!requestedStatus) {
+      return res
+        .status(400)
+        .json({ error: "El estado del sorteo es inválido" });
     }
 
     if (Number.isNaN(ticketPrice) || ticketPrice <= 0) {
@@ -406,6 +436,17 @@ router.post("/raffles", async (req, res, next) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    if (requestedStatus === "active") {
+      const activeRaffle = await findActiveRaffle(connection);
+      if (activeRaffle) {
+        await connection.rollback();
+        return res.status(409).json({
+          error: `Ya existe una rifa activa: "${activeRaffle.title}". Ciérrala o cambia su estado antes de publicar otra.`,
+          active_raffle: activeRaffle,
+        });
+      }
+    }
+
     const [result] = await connection.execute(
       `INSERT INTO raffles
          (title, subtitle, description, banner_url, image_url, ticket_price,
@@ -421,7 +462,7 @@ router.post("/raffles", async (req, res, next) => {
         minTickets,
         maxTickets,
         totalTickets,
-        status,
+        requestedStatus,
         drawsAt,
       ],
     );
@@ -563,6 +604,17 @@ router.patch("/raffles/:id", async (req, res, next) => {
 
     connection = await pool.getConnection();
     await connection.beginTransaction();
+
+    if (status === "active" && current.status !== "active") {
+      const activeRaffle = await findActiveRaffle(connection, raffleId);
+      if (activeRaffle) {
+        await connection.rollback();
+        return res.status(409).json({
+          error: `Ya existe una rifa activa: "${activeRaffle.title}". Ciérrala o cambia su estado antes de activar otra.`,
+          active_raffle: activeRaffle,
+        });
+      }
+    }
 
     await connection.execute(
       `UPDATE raffles
