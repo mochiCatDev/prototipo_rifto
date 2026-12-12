@@ -13,6 +13,8 @@ import { ProgressBar } from "../components/ProgressBar";
 import { PrizesSection } from "../components/PrizesSection";
 import { TicketGrid } from "../components/TicketGrid";
 import { OrderCheckout } from "../components/OrderCheckout";
+import { useToast } from "../components/Toast";
+import "../components/Toast.css";
 
 export function HomePage() {
   const [raffle, setRaffle] = useState<Raffle | null>(null);
@@ -22,6 +24,7 @@ export function HomePage() {
   const [isLoadingTickets, setIsLoadingTickets] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+  const { toast, toasts, dismiss } = useToast();
 
   const loadRaffleAndTickets = useCallback(async () => {
     setErrorMessage(null);
@@ -74,6 +77,18 @@ export function HomePage() {
     };
   }, [isPurchaseOpen]);
 
+  // Listen for toast event from Navbar
+  useEffect(() => {
+    const handleShowToast = () => {
+      toast({
+        message: "Por favor seleccione al menos un boleto antes de comprar.",
+        variant: "error",
+      });
+    };
+    window.addEventListener("show-toast", handleShowToast);
+    return () => window.removeEventListener("show-toast", handleShowToast);
+  }, [toast]);
+
   const handleJumpToGrid = () => {
     const el = document.getElementById("grilla-boletos");
     if (el) {
@@ -81,7 +96,16 @@ export function HomePage() {
     }
   };
 
-  const openPurchaseModal = () => setIsPurchaseOpen(true);
+  const openPurchaseModal = () => {
+    if (selectedCodes.length === 0) {
+      toast({
+        message: "Por favor seleccione al menos un boleto antes de comprar.",
+        variant: "error",
+      });
+      return;
+    }
+    setIsPurchaseOpen(true);
+  };
   const closePurchaseModal = () => setIsPurchaseOpen(false);
 
   const handleRemoveSelectedCode = (codeToRemove: string) => {
@@ -153,6 +177,24 @@ export function HomePage() {
 
   return (
     <div className="container">
+      <div className="rifto-toast-container">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`rifto-toast rifto-toast-${toast.variant}`}
+          >
+            <span>{toast.message}</span>
+            <button
+              type="button"
+              className="rifto-toast-close"
+              onClick={() => dismiss(toast.id)}
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
+          </div>
+        ))}
+      </div>
+
       {errorMessage && (
         <div className="section-block">
           <div className="alert alert--error" role="alert">

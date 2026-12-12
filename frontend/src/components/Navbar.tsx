@@ -7,7 +7,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "../context/AuthContext";
 
-export function Navbar() {
+export function Navbar({ onBuyNow }: { onBuyNow: () => void }) {
   const { isAuthenticated, user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -60,6 +60,14 @@ export function Navbar() {
               {user?.email && (
                 <span className="rifto-navbar__user">{user.email}</span>
               )}
+              <button
+                type="button"
+                className="btn btn--primary rifto-navbar__btn"
+                onClick={onBuyNow}
+                aria-label="Compra de boletos">
+                <FontAwesomeIcon icon={faTicket} />
+                <span>Compra Ya!</span>
+              </button>
               <button
                 type="button"
                 className="btn btn--ghost rifto-navbar__btn"

@@ -1,0 +1,156 @@
+.rifto-toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-end;
+  max-width: 400px;
+  pointer-events: none;
+}
+
+.rifto-toast-container > * {
+  pointer-events: auto;
+}
+
+/* Clase base única - todos los toasts comparten esta estructura */
+.rifto-toast {
+  /* Fondo base oscuro */
+  background-color: #18181b;
+  
+  /* Border - 2px, color depende de la clase adjunta */
+  border: 2px solid #6b7280;
+  border-radius: 8px;
+  
+  /* Espaciado interno */
+  padding: 16px 20px;
+  
+  /* Color de texto - blanco roto */
+  color: #f9fafb;
+  
+  /* Tipografía */
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-weight: 500;
+  
+  /* Sombra */
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  
+  /* Animación */
+  animation: riftoToastIn 0.3s ease-out;
+  
+  /* Transiciones */
+  transition: all 0.3s ease;
+  
+  /* Disposición */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 260px;
+  max-width: 90vw;
+  
+  /* Posición relativa para pseudo-elemento */
+  position: relative;
+}
+
+/* SOBREESCRITO: Usando las clases que ya genera el JSX: .rifto-toast-error, .rifto-toast-info, .rifto-toast-success */
+.rifto-toast.rifto-toast-error {
+  border-color: #f87171;
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.rifto-toast.rifto-toast-info {
+  border-color: var(--accent-primary);
+  background-color: rgba(34, 211, 238, 0.1);
+  color: #2dd4bf;
+}
+
+.rifto-toast.rifto-toast-success {
+  border-color: var(--accent-success);
+  background-color: rgba(34, 197, 94, 0.1);
+  color: #22c55e;
+}
+
+/* Indicador visual - línea izquierda usando pseudo-elemento */
+.rifto-toast::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 50%;
+  border-radius: 2px;
+  background: inherit;
+  transition: background 0.3s ease;
+}
+
+.rifto-toast.rifto-toast-error::before {
+  background: #f87171;
+  box-shadow: 0 0 6px rgba(248, 113, 113, 0.4);
+}
+
+.rifto-toast.rifto-toast-info::before {
+  background: var(--accent-primary);
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.4);
+}
+
+.rifto-toast.rifto-toast-success::before {
+  background: var(--accent-success);
+  box-shadow: 0 0 6px rgba(134, 239, 172, 0.4);
+}
+
+/* Botón de cerrar */
+.rifto-toast-close {
+  background: none;
+  border: none;
+  color: var(--text-inverse-muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  font-size: 1.125rem;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  margin-left: 8px;
+}
+
+.rifto-toast-close:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-inverse);
+}
+
+.rifto-toast-close:focus-visible {
+  outline: 2px solid #f3f4f6;
+  outline-offset: 2px;
+}
+
+/* Animaciones */
+@keyframes riftoToastIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes riftoToastOut {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-24px) scale(0.95);
+  }
+}

@@ -8,11 +8,15 @@ import { LoginPage } from "./pages/LoginPage";
 import { AdminPage } from "./pages/AdminPage";
 
 export function App() {
+  const handleBuyNow = () => {
+    window.dispatchEvent(new Event("show-toast"));
+  };
+
   return (
     <AuthProvider>
       <BrowserRouter>
         <div className="app-shell">
-          <Navbar />
+          <Navbar onBuyNow={handleBuyNow} />
           <main className="app-main">
             <Routes>
               <Route path="/" element={<HomePage />} />
