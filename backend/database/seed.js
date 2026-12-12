@@ -5,7 +5,7 @@ async function seed() {
   try {
     await connection.beginTransaction();
 
-    const raffleTitle = "Sorteo Demo Rifto #1";
+    const raffleTitle = "Gran Rifa Rifto";
     const [existingRaffles] = await connection.execute(
       "SELECT id FROM raffles WHERE title = ? LIMIT 1",
       [raffleTitle],
@@ -17,15 +17,18 @@ async function seed() {
     } else {
       const [raffleResult] = await connection.execute(
         `INSERT INTO raffles
-           (title, description, image_url, ticket_price, min_tickets, max_tickets, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+           (title, description, banner_url, image_url, ticket_price,
+            min_tickets, max_tickets, total_tickets, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
         [
           raffleTitle,
-          "Sorteo demostrativo con selección de boletos de 5 dígitos y pago simulado.",
+          "Sorteo con selección de boletos de 5 dígitos y emisión de comprobante.",
+          null,
           null,
           2.5,
           1,
           10,
+          100,
         ],
       );
       raffleId = raffleResult.insertId;
@@ -40,8 +43,8 @@ async function seed() {
       await connection.execute(
         `INSERT INTO prizes (raffle_id, title, description, is_main_prize, sort_order)
          VALUES
-           (?, 'Premio Principal Demo', 'Equipo tecnológico demostrativo para pruebas del MVP', 1, 1),
-           (?, 'Segundo Premio Demo', 'Bono promocional de prueba para participantes', 0, 2)`,
+           (?, 'Premio principal', 'Equipo tecnológico para el ganador del sorteo.', 1, 1),
+           (?, 'Premio adicional', 'Bono promocional para participantes.', 0, 2)`,
         [raffleId, raffleId],
       );
     }

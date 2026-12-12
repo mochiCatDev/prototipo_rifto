@@ -8,7 +8,7 @@ const TICKET_REGEX = /^\d{5}$/;
 
 function generateReceiptCode() {
   const randomPart = crypto.randomBytes(3).toString("hex").toUpperCase();
-  return `RFT-DEMO-${Date.now()}-${randomPart}`;
+  return `RFT-${Date.now()}-${randomPart}`;
 }
 
 router.post("/", async (req, res, next) => {
@@ -218,7 +218,7 @@ router.post("/", async (req, res, next) => {
         is_demo: true,
         assigned_tickets: uniqueCodes,
       },
-      message: "Compra demostrativa aprobada y boletos asignados",
+      message: "Compra confirmada y boletos asignados",
     });
   } catch (err) {
     try {

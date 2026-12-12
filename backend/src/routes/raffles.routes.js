@@ -6,7 +6,10 @@ const router = express.Router();
 router.get("/active", async (_req, res, next) => {
   try {
     const [raffles] = await pool.execute(
-      `SELECT id, title, description, image_url, ticket_price, min_tickets, max_tickets, status, created_at
+      `SELECT id, title, subtitle, description,
+              COALESCE(banner_url, image_url) AS banner_url,
+              image_url, ticket_price, min_tickets, max_tickets,
+              total_tickets, status, draws_at, created_at
        FROM raffles
        WHERE status = 'active'
        ORDER BY id DESC
@@ -21,7 +24,8 @@ router.get("/active", async (_req, res, next) => {
     }
 
     const [prizes] = await pool.execute(
-      `SELECT id, raffle_id, title, description, is_main_prize, sort_order
+      `SELECT id, raffle_id, title, description, image_url,
+              is_main_prize, sort_order AS position
        FROM prizes
        WHERE raffle_id = ?
        ORDER BY is_main_prize DESC, sort_order ASC, id ASC`,
@@ -38,13 +42,25 @@ router.get("/active", async (_req, res, next) => {
       [raffle.id],
     );
 
+    const stats = ticketStats[0] || {};
+    const storedTotal = Number(raffle.total_tickets || 0);
+    const realTotal = Number(stats.total_tickets || 0);
+
+    const rafflePayload = {
+      ...raffle,
+      total_tickets: storedTotal > 0 ? storedTotal : realTotal,
+      assigned_tickets: Number(stats.assigned_tickets || 0),
+      available_tickets: Number(stats.available_tickets || 0),
+      prizes,
+    };
+
     return res.json({
-      raffle,
+      raffle: rafflePayload,
       prizes,
       tickets_summary: {
-        total: Number(ticketStats[0]?.total_tickets || 0),
-        available: Number(ticketStats[0]?.available_tickets || 0),
-        assigned: Number(ticketStats[0]?.assigned_tickets || 0),
+        total: realTotal,
+        available: Number(stats.available_tickets || 0),
+        assigned: Number(stats.assigned_tickets || 0),
       },
     });
   } catch (err) {
