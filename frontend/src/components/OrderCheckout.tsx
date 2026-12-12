@@ -119,110 +119,113 @@ export function OrderCheckout({
       aria-label="Resumen de compra"
     >
       <div className="card rifto-checkout">
-        <div className="rifto-checkout__header">
-          <span className="rifto-checkout__icon">
-            <FontAwesomeIcon icon={faCartShopping} />
-          </span>
-          <div>
-            <h2 className="rifto-checkout__title">
-              Resumen y confirmación de orden
-            </h2>
-            <p className="rifto-checkout__subtitle">
-              Completa tus datos para enviar la solicitud y validar tus boletos.
-            </p>
-          </div>
-        </div>
-
         <div className="rifto-checkout__grid">
-          <form onSubmit={handleSubmit} className="rifto-checkout__form">
-            <div className="form-grid">
-              <div className="form-field">
-                <label htmlFor="buyer_name" className="form-label">
-                  Nombre completo
-                </label>
-                <input
-                  id="buyer_name"
-                  type="text"
-                  className="form-input"
-                  placeholder="Ej. Valeria Mendoza"
-                  value={buyerName}
-                  onChange={(e) => setBuyerName(e.target.value)}
-                  disabled={isSubmitting}
-                  required
-                />
-              </div>
-
-              <div className="form-field">
-                <label htmlFor="buyer_email" className="form-label">
-                  Correo electrónico
-                </label>
-                <input
-                  id="buyer_email"
-                  type="email"
-                  className="form-input"
-                  placeholder="correo@ejemplo.com"
-                  value={buyerEmail}
-                  onChange={(e) => setBuyerEmail(e.target.value)}
-                  disabled={isSubmitting}
-                  required
-                />
-              </div>
-
-              <div className="form-field form-field--full">
-                <label htmlFor="buyer_phone" className="form-label">
-                  Teléfono / WhatsApp
-                </label>
-                <input
-                  id="buyer_phone"
-                  type="tel"
-                  className="form-input"
-                  placeholder="0999999999"
-                  value={buyerPhone}
-                  onChange={(e) => setBuyerPhone(e.target.value)}
-                  disabled={isSubmitting}
-                />
+          <div className="rifto-checkout__main">
+            <div className="rifto-checkout__header">
+              <span className="rifto-checkout__icon">
+                <FontAwesomeIcon icon={faCartShopping} />
+              </span>
+              <div>
+                <h2 className="rifto-checkout__title">
+                  Resumen y confirmación de orden
+                </h2>
+                <p className="rifto-checkout__subtitle">
+                  Completa tus datos para enviar la solicitud y validar tus
+                  boletos.
+                </p>
               </div>
             </div>
 
-            {isSubmitting && (
-              <div
-                className="rifto-loading-box"
-                role="status"
-                aria-live="polite"
-              >
-                <span className="rifto-spinner">
-                  <FontAwesomeIcon icon={faSpinner} spin />
-                </span>
-                <div className="rifto-loading-box__text">
-                  <strong>Procesando solicitud</strong>
-                  <span>{PROCESSING_STEPS[stepIndex]}</span>
+            <form onSubmit={handleSubmit} className="rifto-checkout__form">
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="buyer_name" className="form-label">
+                    Nombre completo
+                  </label>
+                  <input
+                    id="buyer_name"
+                    type="text"
+                    className="form-input"
+                    placeholder="Ej. Valeria Mendoza"
+                    value={buyerName}
+                    onChange={(e) => setBuyerName(e.target.value)}
+                    disabled={isSubmitting}
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="buyer_email" className="form-label">
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="buyer_email"
+                    type="email"
+                    className="form-input"
+                    placeholder="correo@ejemplo.com"
+                    value={buyerEmail}
+                    onChange={(e) => setBuyerEmail(e.target.value)}
+                    disabled={isSubmitting}
+                    required
+                  />
+                </div>
+
+                <div className="form-field form-field--full">
+                  <label htmlFor="buyer_phone" className="form-label">
+                    Teléfono / WhatsApp
+                  </label>
+                  <input
+                    id="buyer_phone"
+                    type="tel"
+                    className="form-input"
+                    placeholder="0999999999"
+                    value={buyerPhone}
+                    onChange={(e) => setBuyerPhone(e.target.value)}
+                    disabled={isSubmitting}
+                  />
                 </div>
               </div>
-            )}
 
-            {errorMessage && !isSubmitting && (
-              <div
-                className="alert alert--error rifto-checkout__alert"
-                role="alert"
-              >
-                <FontAwesomeIcon icon={faCircleXmark} />
-                <div>
-                  <strong>No se pudo completar la compra:</strong>{" "}
-                  {errorMessage}
+              {isSubmitting && (
+                <div
+                  className="rifto-loading-box"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span className="rifto-spinner">
+                    <FontAwesomeIcon icon={faSpinner} spin />
+                  </span>
+                  <div className="rifto-loading-box__text">
+                    <strong>Procesando solicitud</strong>
+                    <span>{PROCESSING_STEPS[stepIndex]}</span>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            <div className="rifto-checkout__submit">
-              <button
-                type="submit"
-                className="btn btn--primary"
-                disabled={isSubmitting || selectedCodes.length === 0}
-              >
-                {isSubmitting ? "Cargando solicitud..." : "Solicitar boletos"}
-              </button>
-            </div>
-          </form>
+              {errorMessage && !isSubmitting && (
+                <div
+                  className="alert alert--error rifto-checkout__alert"
+                  role="alert"
+                >
+                  <FontAwesomeIcon icon={faCircleXmark} />
+                  <div>
+                    <strong>No se pudo completar la compra:</strong>{" "}
+                    {errorMessage}
+                  </div>
+                </div>
+              )}
+
+              <div className="rifto-checkout__submit">
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={isSubmitting || selectedCodes.length === 0}
+                >
+                  {isSubmitting ? "Cargando solicitud..." : "Solicitar boletos"}
+                </button>
+              </div>
+            </form>
+          </div>
 
           <aside className="rifto-summary-box">
             <h3 className="rifto-summary-box__title">Detalle de boletos</h3>
@@ -363,7 +366,13 @@ export function OrderCheckout({
           display: grid;
           grid-template-columns: 1.35fr 1fr;
           gap: 24px;
-          align-items: start;
+          align-items: stretch;
+        }
+
+        .rifto-checkout__main {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
         }
 
         .rifto-loading-box {
@@ -403,6 +412,10 @@ export function OrderCheckout({
         }
 
         .rifto-summary-box {
+          display: flex;
+          flex-direction: column;
+          align-self: stretch;
+          height: 100%;
           background-color: var(--bg-subtle);
           border: 1px solid var(--border-light);
           border-radius: var(--radius-md);
@@ -452,6 +465,7 @@ export function OrderCheckout({
         }
 
         .rifto-summary-lines {
+          flex: 1;
           border-top: 1px solid var(--border-light);
           padding-top: 12px;
           display: flex;
@@ -473,7 +487,7 @@ export function OrderCheckout({
         .rifto-summary-line--total {
           border-top: 1px solid var(--border-light);
           padding-top: 10px;
-          margin-top: 4px;
+          margin-top: auto;
           font-size: 1.05rem;
           color: var(--text-primary);
         }
