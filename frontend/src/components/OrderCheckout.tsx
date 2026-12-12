@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -10,6 +10,8 @@ import {
   faArrowUpRightFromSquare,
   faXmark,
   faTriangleExclamation,
+  faBank,
+  faFileInvoiceDollar,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiError, riftoApi } from "../services/api";
 import type { OrderReceipt, Raffle } from "../types/rifto";
@@ -21,10 +23,14 @@ interface OrderCheckoutProps {
   onOrderCompleted: () => Promise<void> | void;
 }
 
-const PROCESSING_STEPS = [
-  "Validando disponibilidad de boletos...",
-  "Registrando orden en el sistema...",
-  "Generando comprobante de compra...",
+const MIN_SUCCESS_MS = 3000;
+const MIN_REJECTED_MS = 5000;
+
+const SIMULATION_STEPS = [
+  { text: "Enviando solicitud de compra...", delay: 600 },
+  { text: "Verificando cuenta bancaria del comprador...", delay: 1200 },
+  { text: "Procesando transferencia...", delay: 1400 },
+  { text: "Confirmando disponibilidad de boletos...", delay: 1000 },
 ];
 
 type OrderResult = "idle" | "approved" | "rejected" | "error";
@@ -43,30 +49,46 @@ export function OrderCheckout({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [simulationStep, setSimulationStep] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [simulationTimer, setSimulationTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
 
-  const [stepIndex, setStepIndex] = useState(0);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const startTimeRef = useRef<number>(0);
 
   const unitPrice = Number(raffle.ticket_price || 0);
   const totalAmount = selectedCodes.length * unitPrice;
 
-  useEffect(() => {
-    if (!isSubmitting || orderResult !== "idle") {
-      setStepIndex(0);
-      return;
+  const showResultModal = modalOpen && Boolean(receipt);
+
+  const cleanupTimer = useCallback(() => {
+    if (simulationTimer) {
+      clearTimeout(simulationTimer);
+      setSimulationTimer(null);
     }
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  }, [simulationTimer]);
 
-    const timer = window.setInterval(() => {
-      setStepIndex((prev) => (prev + 1) % PROCESSING_STEPS.length);
-    }, 900);
+  useEffect(() => {
+    return cleanupTimer;
+  }, [cleanupTimer]);
 
-    return () => window.clearInterval(timer);
-  }, [isSubmitting, orderResult]);
+  const advanceSimulation = () => {
+    setSimulationStep((prev) => (prev + 1) % SIMULATION_STEPS.length);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    cleanupTimer();
     setErrorMessage(null);
     setReceipt(null);
     setOrderResult("idle");
+    setSimulationStep(0);
+    setModalOpen(false);
+    startTimeRef.current = Date.now();
 
     if (!selectedCodes.length) {
       setErrorMessage("Selecciona al menos un boleto antes de continuar.");
@@ -81,6 +103,8 @@ export function OrderCheckout({
     }
 
     setIsSubmitting(true);
+    intervalRef.current = window.setInterval(advanceSimulation, 900);
+
     try {
       const created = await riftoApi.createOrder({
         raffle_id: raffle.id,
@@ -91,30 +115,65 @@ export function OrderCheckout({
       });
 
       setReceipt(created);
-      setOrderResult(
-        created.payment_status === "approved" ? "approved" : "rejected",
-      );
-      await onOrderCompleted();
+      const result: OrderResult =
+        created.payment_status === "approved" ? "approved" : "rejected";
+
+      const elapsed = Date.now() - startTimeRef.current;
+      const minWait = result === "rejected" ? MIN_REJECTED_MS : MIN_SUCCESS_MS;
+      const waitMs = Math.max(0, minWait - elapsed);
+
+      const timer = window.setTimeout(() => {
+        setOrderResult(result);
+        setIsSubmitting(false);
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
+        if (result === "approved") {
+          void onOrderCompleted();
+        }
+        setModalOpen(true);
+      }, waitMs);
+
+      setSimulationTimer(timer);
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 409) {
-          setOrderResult("rejected");
-          setErrorMessage(
-            "Uno o más boletos ya fueron asignados a otro comprador en este instante. Por favor selecciona otros boletos disponibles.",
-          );
+      const elapsed = Date.now() - startTimeRef.current;
+      const waitMs = Math.max(0, MIN_REJECTED_MS - elapsed);
+
+      const timer = window.setTimeout(() => {
+        if (err instanceof ApiError) {
+          if (err.status === 409) {
+            setOrderResult("rejected");
+            setErrorMessage(
+              "Uno o más boletos ya fueron asignados a otro comprador en este instante. Por favor selecciona otros boletos disponibles.",
+            );
+          } else {
+            setOrderResult("error");
+            setErrorMessage(err.message);
+          }
         } else {
           setOrderResult("error");
-          setErrorMessage(err.message);
+          setErrorMessage(
+            "No se pudo completar la compra. Revisa la selección e inténtalo nuevamente.",
+          );
         }
-      } else {
-        setOrderResult("error");
-        setErrorMessage(
-          "No se pudo completar la compra. Revisa la selección e inténtalo nuevamente.",
-        );
-      }
-    } finally {
-      setIsSubmitting(false);
+        setIsSubmitting(false);
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
+        setModalOpen(true);
+      }, waitMs);
+
+      setSimulationTimer(timer);
     }
+  };
+
+  const handleCloseModal = () => {
+    setModalOpen(false);
+    setOrderResult("idle");
+    setReceipt(null);
+    setErrorMessage(null);
   };
 
   const handleCopyReceipt = async (code: string) => {
@@ -126,9 +185,6 @@ export function OrderCheckout({
       setCopiedCode(false);
     }
   };
-
-  const showLoading = isSubmitting && orderResult === "idle";
-  const showResult = Boolean(receipt || orderResult === "rejected");
 
   return (
     <section
@@ -204,7 +260,7 @@ export function OrderCheckout({
                 </div>
               </div>
 
-              {showLoading && (
+              {isSubmitting && orderResult === "idle" && (
                 <div
                   className="rifto-loading-box rifto-loading-box--active"
                   role="status"
@@ -216,12 +272,18 @@ export function OrderCheckout({
                   </div>
                   <div className="rifto-loading-box__text">
                     <strong>Procesando tu compra</strong>
-                    <span>{PROCESSING_STEPS[stepIndex]}</span>
+                    <span>
+                      {SIMULATION_STEPS[simulationStep]?.text ??
+                        "Verificando transferencia..."}
+                    </span>
+                  </div>
+                  <div className="rifto-loading-hint">
+                    Este proceso puede tomar unos segundos por seguridad.
                   </div>
                 </div>
               )}
 
-              {!showLoading && errorMessage && (
+              {!isSubmitting && errorMessage && orderResult !== "idle" && (
                 <div
                   className={`alert alert--error rifto-checkout__alert ${
                     orderResult === "rejected"
@@ -248,18 +310,14 @@ export function OrderCheckout({
                 </div>
               )}
 
-              {!showLoading && !errorMessage && (
+              {!isSubmitting && !errorMessage && orderResult === "idle" && (
                 <div className="rifto-checkout__submit">
                   <button
                     type="submit"
                     className="btn btn--primary"
-                    disabled={
-                      isSubmitting || selectedCodes.length === 0
-                    }
+                    disabled={selectedCodes.length === 0}
                   >
-                    {isSubmitting
-                      ? "Procesando compra..."
-                      : "Solicitar boletos"}
+                    Solicitar boletos
                   </button>
                 </div>
               )}
@@ -309,88 +367,189 @@ export function OrderCheckout({
           </aside>
         </div>
 
-        {showResult && (
+        {showResultModal && (
           <div
-            className={`rifto-receipt-banner ${
-              orderResult === "approved"
-                ? "rifto-receipt-banner--approved"
-                : orderResult === "rejected"
-                  ? "rifto-receipt-banner--rejected"
-                  : "rifto-receipt-banner--error"
-            }`}
+            className="rifto-modal-overlay"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                handleCloseModal();
+              }
+            }}
           >
-            <div className="rifto-receipt-banner__top">
-              <div className="rifto-receipt-banner__status">
-                <FontAwesomeIcon
-                  icon={
-                    orderResult === "approved"
-                      ? faCircleCheck
+            <div
+              className={`rifto-modal ${
+                orderResult === "approved"
+                  ? "rifto-modal--approved"
+                  : orderResult === "rejected"
+                    ? "rifto-modal--rejected"
+                    : "rifto-modal--error"
+              }`}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rifto-modal-title"
+            >
+              <div className="rifto-modal__header">
+                <div className="rifto-modal__icon">
+                  <FontAwesomeIcon
+                    icon={
+                      orderResult === "approved"
+                        ? faCircleCheck
+                        : orderResult === "rejected"
+                          ? faCircleXmark
+                          : faTriangleExclamation
+                    }
+                  />
+                </div>
+                <div>
+                  <span className="rifto-modal__kicker">
+                    {orderResult === "approved"
+                      ? "Compra confirmada"
                       : orderResult === "rejected"
-                        ? faCircleXmark
-                        : faTriangleExclamation
-                  }
-                />
-                <span>
-                  {orderResult === "approved"
-                    ? "¡Compra confirmada! Tus boletos fueron asignados correctamente"
-                    : orderResult === "rejected"
-                      ? "Compra rechazada: los boletos no quedaron asignados"
-                      : "No se pudo procesar la solicitud"}
-                </span>
+                        ? "Compra rechazada"
+                        : "Resultado de la compra"}
+                  </span>
+                  <h3 id="rifto-modal-title" className="rifto-modal__title">
+                    {orderResult === "approved"
+                      ? "¡Tus boletos fueron asignados!"
+                      : orderResult === "rejected"
+                        ? "La compra no se pudo completar"
+                        : "Ocurrió un error"}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="rifto-modal__close"
+                  onClick={handleCloseModal}
+                  aria-label="Cerrar detalle"
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
               </div>
 
-              {orderResult === "approved" && receipt?.receipt_code && (
-                <div className="rifto-receipt-code-box">
-                  <span className="rifto-receipt-code-box__label">
-                    Comprobante:
-                  </span>
-                  <code className="rifto-receipt-code-box__value">
-                    {receipt.receipt_code}
-                  </code>
-                  <button
-                    type="button"
-                    className="btn btn--secondary rifto-copy-btn"
-                    onClick={() => handleCopyReceipt(receipt.receipt_code)}
-                  >
-                    <FontAwesomeIcon icon={copiedCode ? faCheck : faCopy} />
-                    <span>{copiedCode ? "Copiado" : "Copiar"}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+              <div className="rifto-modal__body">
+                {orderResult === "approved" && receipt && (
+                  <>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">
+                        <FontAwesomeIcon icon={faBank} /> Estado
+                      </span>
+                      <span className="rifto-modal-detail__value rifto-status--approved">
+                        Aprobada
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">
+                        <FontAwesomeIcon icon={faFileInvoiceDollar} /> Comprobante
+                      </span>
+                      <span className="rifto-modal-detail__value">
+                        {receipt.receipt_code}
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">Participante</span>
+                      <span className="rifto-modal-detail__value">
+                        {receipt.buyer_name}
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">Correo</span>
+                      <span className="rifto-modal-detail__value">
+                        {receipt.buyer_email}
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">Rifa</span>
+                      <span className="rifto-modal-detail__value">
+                        #{raffle.id} · {raffle.title}
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail">
+                      <span className="rifto-modal-detail__label">Boletos</span>
+                      <span className="rifto-modal-detail__value">
+                        {receipt.ticket_codes.join(", ")}
+                      </span>
+                    </div>
+                    <div className="rifto-modal-detail rifto-modal-detail--total">
+                      <span className="rifto-modal-detail__label">Total pagado</span>
+                      <span className="rifto-modal-detail__value">
+                        ${Number(receipt.total_amount || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  </>
+                )}
 
-            <div className="rifto-receipt-banner__footer">
-              {orderResult === "approved" && (
-                <>
-                  <span>
-                    Total:{" "}
-                    <strong>${Number(receipt?.total_amount || 0).toFixed(2)}</strong>
-                  </span>
-                  {receipt?.receipt_code && (
+                {orderResult === "rejected" && (
+                  <>
+                    <div className="rifto-modal-detail rifto-modal-detail--rejected">
+                      <span className="rifto-modal-detail__label">
+                        <FontAwesomeIcon icon={faTriangleExclamation} /> Motivo
+                      </span>
+                      <span className="rifto-modal-detail__value">
+                        {errorMessage ??
+                          "Uno o más boletos ya fueron asignados a otro comprador."}
+                      </span>
+                    </div>
+                    <p className="rifto-modal__note">
+                      Los boletos no quedaron asignados. Puedes intentar con
+                      otros disponibles.
+                    </p>
+                  </>
+                )}
+
+                {orderResult === "error" && (
+                  <div className="rifto-modal-detail rifto-modal-detail--error">
+                    <span className="rifto-modal-detail__label">
+                      <FontAwesomeIcon icon={faCircleXmark} /> Error
+                    </span>
+                    <span className="rifto-modal-detail__value">
+                      {errorMessage ?? "No se pudo procesar la solicitud."}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="rifto-modal__actions">
+                {orderResult === "approved" && receipt?.receipt_code && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn--secondary rifto-copy-btn"
+                      onClick={() => handleCopyReceipt(receipt.receipt_code)}
+                    >
+                      <FontAwesomeIcon icon={copiedCode ? faCheck : faCopy} />
+                      <span>{copiedCode ? "Copiado" : "Copiar comprobante"}</span>
+                    </button>
                     <Link
                       to={`/comprobante/${encodeURIComponent(receipt.receipt_code)}`}
                       className="btn btn--dark rifto-receipt-link"
                     >
-                      <span>Ver comprobante completo</span>
                       <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
+                      <span>Ver comprobante completo</span>
                     </Link>
-                  )}
-                </>
-              )}
-              {orderResult === "rejected" && (
+                  </>
+                )}
+                {orderResult !== "approved" && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary rifto-retry-btn"
+                    onClick={handleCloseModal}
+                  >
+                    <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
+                    <span>
+                      {orderResult === "rejected"
+                        ? "Intentar con otros boletos"
+                        : "Intentar nuevamente"}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn--secondary rifto-retry-btn"
-                  onClick={() => {
-                    setOrderResult("idle");
-                    setReceipt(null);
-                    setErrorMessage(null);
-                  }}
+                  className="btn btn--primary rifto-modal__close-btn"
+                  onClick={handleCloseModal}
                 >
-                  <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
-                  <span>Intentar con otros boletos</span>
+                  Cerrar
                 </button>
-              )}
+              </div>
             </div>
           </div>
         )}
@@ -449,8 +608,9 @@ export function OrderCheckout({
           background-color: var(--accent-primary-soft);
           border: 1px solid #a7f3d0;
           display: flex;
-          align-items: center;
-          gap: 14px;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 10px;
           color: #065f46;
           animation: rifto-loading-fade 0.4s ease-out;
         }
@@ -460,8 +620,8 @@ export function OrderCheckout({
           align-items: center;
           justify-content: center;
           position: relative;
-          width: 40px;
-          height: 40px;
+          width: 44px;
+          height: 44px;
         }
 
         .rifto-loader-ring {
@@ -489,6 +649,13 @@ export function OrderCheckout({
         .rifto-loading-box__text span {
           font-size: 0.84rem;
           opacity: 0.9;
+        }
+
+        .rifto-loading-hint {
+          font-size: 0.78rem;
+          opacity: 0.75;
+          margin-top: 4px;
+          font-style: italic;
         }
 
         .rifto-checkout__alert {
@@ -586,88 +753,194 @@ export function OrderCheckout({
           color: var(--text-primary);
         }
 
-        .rifto-receipt-banner {
-          margin-top: 24px;
-          padding: 18px;
-          border-radius: var(--radius-md);
-          border: 1px solid transparent;
+        /* Modal */
+        .rifto-modal-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 1200;
           display: flex;
-          flex-direction: column;
-          gap: 14px;
-          animation: rifto-banner-slide 0.45s ease-out;
+          align-items: center;
+          justify-content: center;
+          padding: 24px;
+          background-color: rgba(15, 20, 25, 0.55);
+          animation: rifto-modal-fade 0.3s ease-out;
         }
 
-        .rifto-receipt-banner--approved {
-          background-color: var(--accent-primary-soft);
+        .rifto-modal {
+          width: min(520px, 92%);
+          max-height: 85vh;
+          overflow-y: auto;
+          padding: 24px;
+          border-radius: var(--radius-lg);
+          background-color: var(--bg-surface);
+          box-shadow: 0 24px 70px rgba(0, 0, 0, 0.3);
+          animation: rifto-modal-slide 0.4s ease-out;
+          border: 1px solid var(--border-light);
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .rifto-modal--approved {
           border-color: #a7f3d0;
         }
 
-        .rifto-receipt-banner--rejected {
-          background-color: var(--danger-bg);
+        .rifto-modal--rejected {
           border-color: var(--danger-border);
           animation: rifto-banner-shake 0.5s ease-in-out;
         }
 
-        .rifto-receipt-banner--error {
-          background-color: #fef3c7;
+        .rifto-modal--error {
           border-color: #f59e0b;
-          color: #92400e;
         }
 
-        .rifto-receipt-banner__top {
+        .rifto-modal__header {
           display: flex;
-          flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
           gap: 12px;
+          padding-bottom: 12px;
+          border-bottom: 1px solid var(--border-light);
         }
 
-        .rifto-receipt-banner__status {
+        .rifto-modal__icon {
+          width: 44px;
+          height: 44px;
+          border-radius: var(--radius-sm);
           display: inline-flex;
           align-items: center;
-          gap: 8px;
-          font-weight: 700;
+          justify-content: center;
+          font-size: 1.3rem;
+          flex-shrink: 0;
+        }
+
+        .rifto-modal--approved .rifto-modal__icon {
+          background-color: var(--accent-primary-soft);
+          color: var(--accent-primary-hover);
+        }
+
+        .rifto-modal--rejected .rifto-modal__icon {
+          background-color: var(--danger-bg);
+          color: var(--danger-text);
+        }
+
+        .rifto-modal--error .rifto-modal__icon {
+          background-color: #fef3c7;
+          color: #92400e;
+        }
+
+        .rifto-modal__kicker {
+          display: block;
+          font-size: 0.72rem;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+          color: var(--text-secondary);
+          margin-bottom: 2px;
+        }
+
+        .rifto-modal__title {
+          margin: 0;
+          font-size: 1.25rem;
+          font-weight: 800;
+          color: var(--text-primary);
+        }
+
+        .rifto-modal__close {
+          width: 34px;
+          height: 34px;
+          border: 1px solid var(--border-light);
+          border-radius: var(--radius-sm);
+          background-color: var(--bg-subtle);
+          color: var(--text-secondary);
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           font-size: 1rem;
         }
 
-        .rifto-receipt-code-box {
-          display: inline-flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 8px;
-          background-color: var(--bg-surface);
-          padding: 6px 10px;
-          border-radius: var(--radius-sm);
-          border: 1px solid var(--border-light);
+        .rifto-modal__close:hover {
+          border-color: var(--accent-primary);
+          color: var(--accent-primary-hover);
         }
 
-        .rifto-receipt-code-box__label {
+        .rifto-modal__body {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+
+        .rifto-modal-detail {
+          display: flex;
+          align-items: baseline;
+          gap: 10px;
+          padding: 10px 12px;
+          border-radius: var(--radius-sm);
+          background-color: var(--bg-subtle);
+          font-size: 0.9rem;
+        }
+
+        .rifto-modal-detail__label {
+          color: var(--text-secondary);
+          font-weight: 700;
+          white-space: nowrap;
+        }
+
+        .rifto-modal-detail__value {
+          color: var(--text-primary);
+          overflow-wrap: anywhere;
+        }
+
+        .rifto-modal-detail--total {
+          background-color: var(--accent-primary-soft);
+          color: #065f46;
+          font-weight: 800;
+          border: 1px solid #a7f3d0;
+        }
+
+        .rifto-modal-detail--rejected,
+        .rifto-modal-detail--error {
+          background-color: var(--danger-bg);
+          color: var(--danger-text);
+          border: 1px solid var(--danger-border);
+        }
+
+        .rifto-modal-detail--rejected .rifto-modal-detail__label,
+        .rifto-modal-detail--error .rifto-modal-detail__label {
+          color: var(--danger-text);
+        }
+
+        .rifto-modal__note {
+          margin: 0;
           font-size: 0.84rem;
           color: var(--text-secondary);
         }
 
-        .rifto-receipt-code-box__value {
-          font-family: var(--font-mono);
-          font-weight: 700;
-          font-size: 0.9rem;
-          color: var(--text-primary);
+        .rifto-modal__actions {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 10px;
+          padding-top: 10px;
+          border-top: 1px solid var(--border-light);
+        }
+
+        .rifto-modal__actions .rifto-modal__close-btn {
+          margin-left: auto;
         }
 
         .rifto-copy-btn,
         .rifto-receipt-link,
         .rifto-retry-btn {
-          height: 34px;
-          padding: 0 12px;
+          height: 36px;
+          padding: 0 14px;
           font-size: 0.84rem;
         }
 
-        .rifto-receipt-banner__footer {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          font-size: 0.92rem;
+        .rifto-status--approved {
+          color: var(--accent-primary-hover);
+          font-weight: 800;
         }
 
         @keyframes rifto-loading-fade {
@@ -687,10 +960,19 @@ export function OrderCheckout({
           }
         }
 
-        @keyframes rifto-banner-slide {
+        @keyframes rifto-modal-fade {
           from {
             opacity: 0;
-            transform: translateY(12px);
+          }
+          to {
+            opacity: 1;
+          }
+        }
+
+        @keyframes rifto-modal-slide {
+          from {
+            opacity: 0;
+            transform: translateY(16px);
           }
           to {
             opacity: 1;
