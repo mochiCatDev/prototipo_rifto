@@ -93,6 +93,28 @@ async function replaceAdditionalPrizes(connection, raffleId, prizes) {
   );
 }
 
+async function findActiveRaffle(connection, excludedRaffleId = null) {
+  const params = [];
+  let whereSql = "status = 'active'";
+
+  if (excludedRaffleId !== null) {
+    whereSql += " AND id <> ?";
+    params.push(excludedRaffleId);
+  }
+
+  const [rows] = await connection.execute(
+    `SELECT id, title
+     FROM raffles
+     WHERE ${whereSql}
+     ORDER BY id DESC
+     LIMIT 1
+     FOR UPDATE`,
+    params,
+  );
+
+  return rows[0] || null;
+}
+
 async function getRafflePayload(raffleId) {
   const [rows] = await pool.execute(
     `SELECT id, title, subtitle, description,
@@ -145,44 +167,40 @@ router.use(requireAuth, requireRole("admin"));
 router.get("/dashboard", async (_req, res, next) => {
   try {
     const [[raffleCounts]] = await pool.execute(
-      `SELECT
-         COUNT(*) AS total_raffles,
-         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_raffles
-       FROM raffles`,
+      `SELECT COUNT(*) AS total FROM raffles`,
     );
 
-    const [[orderStats]] = await pool.execute(
+    const [[ordenStats]] = await pool.execute(
       `SELECT
-         COUNT(*) AS total_orders,
-         SUM(CASE WHEN payment_status = 'approved' THEN 1 ELSE 0 END) AS approved_orders,
-         SUM(CASE WHEN payment_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_orders,
-         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS approved_total
+         COUNT(*) AS total,
+         SUM(CASE WHEN payment_status = 'approved' THEN 1 ELSE 0 END) AS aprobadas,
+         SUM(CASE WHEN payment_status = 'rejected' THEN 1 ELSE 0 END) AS rechazadas,
+         COALESCE(SUM(CASE WHEN payment_status = 'approved' THEN total_amount ELSE 0 END), 0) AS total_aprobadas
        FROM orders`,
     );
 
-    const [[ticketStats]] = await pool.execute(
+    const [[boletoStats]] = await pool.execute(
       `SELECT
-         COUNT(*) AS total_tickets,
-         SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available_tickets,
-         SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS assigned_tickets
+         COUNT(*) AS total,
+         SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS disponibles,
+         SUM(CASE WHEN status = 'assigned' THEN 1 ELSE 0 END) AS asignados
        FROM tickets`,
     );
 
     return res.json({
-      raffles: {
-        total: Number(raffleCounts?.total_raffles || 0),
-        active: Number(raffleCounts?.active_raffles || 0),
+      rifas: {
+        total: Number(raffleCounts?.total || 0),
       },
-      orders: {
-        total: Number(orderStats?.total_orders || 0),
-        approved: Number(orderStats?.approved_orders || 0),
-        rejected: Number(orderStats?.rejected_orders || 0),
-        approved_total: Number(orderStats?.approved_total || 0),
+      ordenes: {
+        total: Number(ordenStats?.total || 0),
+        aprobadas: Number(ordenStats?.aprobadas || 0),
+        rechazadas: Number(ordenStats?.rechazadas || 0),
+        total_aprobadas: Number(ordenStats?.total_aprobadas || 0),
       },
-      tickets: {
-        total: Number(ticketStats?.total_tickets || 0),
-        available: Number(ticketStats?.available_tickets || 0),
-        assigned: Number(ticketStats?.assigned_tickets || 0),
+      boletos: {
+        total: Number(boletoStats?.total || 0),
+        disponibles: Number(boletoStats?.disponibles || 0),
+        asignados: Number(boletoStats?.asignados || 0),
       },
     });
   } catch (err) {
@@ -367,15 +385,23 @@ router.post("/raffles", async (req, res, next) => {
     const maxTickets = Number(req.body.max_tickets ?? 10);
     const totalTickets = Number(req.body.total_tickets ?? 100);
     const drawsAt = req.body.draws_at ? String(req.body.draws_at).trim() : null;
-    const status = ["draft", "active", "closed"].includes(req.body.status)
+    const requestedStatus = ["draft", "active", "closed"].includes(
+      req.body.status,
+    )
       ? req.body.status
-      : "active";
+      : null;
     const prizes = parseAdditionalPrizes(req.body.prizes);
 
     if (!title) {
       return res
         .status(400)
         .json({ error: "El título del sorteo es obligatorio" });
+    }
+
+    if (!requestedStatus) {
+      return res
+        .status(400)
+        .json({ error: "El estado del sorteo es inválido" });
     }
 
     if (Number.isNaN(ticketPrice) || ticketPrice <= 0) {
@@ -406,6 +432,17 @@ router.post("/raffles", async (req, res, next) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    if (requestedStatus === "active") {
+      const activeRaffle = await findActiveRaffle(connection);
+      if (activeRaffle) {
+        await connection.rollback();
+        return res.status(409).json({
+          error: `Ya existe una rifa activa: "${activeRaffle.title}". Ciérrala o cambia su estado antes de publicar otra.`,
+          active_raffle: activeRaffle,
+        });
+      }
+    }
+
     const [result] = await connection.execute(
       `INSERT INTO raffles
          (title, subtitle, description, banner_url, image_url, ticket_price,
@@ -421,7 +458,7 @@ router.post("/raffles", async (req, res, next) => {
         minTickets,
         maxTickets,
         totalTickets,
-        status,
+        requestedStatus,
         drawsAt,
       ],
     );
@@ -563,6 +600,17 @@ router.patch("/raffles/:id", async (req, res, next) => {
 
     connection = await pool.getConnection();
     await connection.beginTransaction();
+
+    if (status === "active" && current.status !== "active") {
+      const activeRaffle = await findActiveRaffle(connection, raffleId);
+      if (activeRaffle) {
+        await connection.rollback();
+        return res.status(409).json({
+          error: `Ya existe una rifa activa: "${activeRaffle.title}". Ciérrala o cambia su estado antes de activar otra.`,
+          active_raffle: activeRaffle,
+        });
+      }
+    }
 
     await connection.execute(
       `UPDATE raffles

@@ -12,7 +12,7 @@ router.get("/active", async (_req, res, next) => {
               total_tickets, status, draws_at, created_at
        FROM raffles
        WHERE status = 'active'
-       ORDER BY id DESC
+       ORDER BY id ASC
        LIMIT 1`,
     );
 
