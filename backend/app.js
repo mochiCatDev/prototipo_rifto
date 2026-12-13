@@ -20,6 +20,12 @@ app.use("/api/raffles", rafflesRoutes);
 app.use("/api/orders", ordersRoutes);
 app.use("/api/admin", adminRoutes);
 
+// Rutas sin prefijo /api para compatibilidad con frontend
+app.use("/auth", authRoutes);
+app.use("/raffles", rafflesRoutes);
+app.use("/orders", ordersRoutes);
+app.use("/admin", adminRoutes);
+
 app.use((err, _req, res, _next) => {
   console.error(err);
   res.status(500).json({ error: "Error interno del servidor" });
