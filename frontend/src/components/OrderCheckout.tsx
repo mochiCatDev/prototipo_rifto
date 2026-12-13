@@ -52,7 +52,7 @@ export function OrderCheckout({
   const [simulationStep, setSimulationStep] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [simulationTimer, setSimulationTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
-  const [rejectedTickets, setRejectedTickets] = useState<string[]>([]);
+  const [, setRejectedTickets] = useState<string[]>([]);
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startTimeRef = useRef<number>(0);
