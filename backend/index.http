@@ -1,0 +1,81 @@
+@baseUrl = http://localhost:3001/api
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6MSwicm9sZSI6ImFkbWluIiwiaWF0IjoxNzk3MDI4NDI3LCJleHAiOjE3OTcwNTcyMjd9.A_bvhsSMCXAlRSGdSGiPzJ_GUgDZkmftg_QgDmpVLfs
+@receiptCode = RFT-DEMO-1797028527051-29EB79
+
+// Por favor, cambiar el @token (haz login) y @receiptCode (en la prueba 3), esto por si lo quieres usar, by MochiCatDev.
+
+### 1. Ver el sorteo activo, premios y resumen de boletos
+GET {{baseUrl}}/raffles/active
+
+### 2. Ver boletos disponibles del sorteo 1 (los grises)
+GET {{baseUrl}}/raffles/1/tickets?status=available
+
+### 3. Probar compra aprobada (boletos 00001, 00002, 00003)
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "raffle_id": 1,
+  "buyer_name": "Carlos Demo",
+  "buyer_email": "carlos@demo.com",
+  "buyer_phone": "0991234567",
+  "ticket_codes": ["00001", "00002", "00003"],
+  "payment_status": "approved"
+}
+
+### 4. Probar error 409 intentando comprar un boleto ya ocupado (00001)
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "raffle_id": 1,
+  "buyer_name": "Ana Intento",
+  "buyer_email": "ana@demo.com",
+  "ticket_codes": ["00001", "00004"],
+  "payment_status": "approved"
+}
+
+### 5. Probar compra rechazada (no debe bloquear el boleto 00005)
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "raffle_id": 1,
+  "buyer_name": "Luis Rechazo",
+  "buyer_email": "luis@demo.com",
+  "ticket_codes": ["00005"],
+  "payment_status": "rejected"
+}
+
+### 6. Ver boletos asignados (los rojos, deberían salir 00001, 00002, 00003)
+GET {{baseUrl}}/raffles/1/tickets?status=assigned
+
+### 7. Consultar comprobante de prueba por receipt_code
+GET {{baseUrl}}/orders/{{receiptCode}}
+
+### 8. Login (para sacar token de admin o usuario)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin2@rifto.com",
+  "password": "Password123!"
+}
+
+### 9. Dashboard del admin (pega el token arriba en @token)
+GET {{baseUrl}}/admin/dashboard
+Authorization: Bearer {{token}}
+
+### 10. Registrar usuario de prueba
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Admin Rifto",
+  "email": "admin2@rifto.com",
+  "password": "Password123!"
+}
+
+### 11. Auditoría de órdenes y boletos asignados en admin
+GET {{baseUrl}}/admin/orders
+Authorization: Bearer {{token}}
