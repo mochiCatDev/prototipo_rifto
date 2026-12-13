@@ -233,7 +233,17 @@ export function AdminOrdersSection({
                       <strong>{getString(order, "buyer_name")}</strong>
                       <small>{getString(order, "buyer_email")}</small>
                     </td>
-                    <td>{Number(order.ticket_count ?? 0)}</td>
+                    <td>
+                      {order.assigned_tickets && order.assigned_tickets.length > 0 ? (
+                        <div>
+                          {order.assigned_tickets.map((code, idx) => (
+                            <span key={idx}>{code}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span>{Number(order.ticket_count ?? 0)}</span>
+                      )}
+                    </td>
                     <td>
                       {createdAt && !Number.isNaN(new Date(createdAt).getTime())
                         ? new Date(createdAt).toLocaleDateString("es")
